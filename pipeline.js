@@ -57,115 +57,122 @@
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   /* ---------------- OpenRouter ---------------- */
-  function callModel(key, model, messages, maxTokens, signal) {
-    var body = {
-      model: modelFor(key, model),
-      messages: messages,
-      max_tokens: maxTokens,
-      temperature: 0.35
-    };
-    return fetch(endpointFor(key), {
-      method: 'POST',
-      headers: headersFor(key),
-      body: JSON.stringify(body),
-      signal: signal
-    }).then(function (r) {
-      return r.text().then(function (t) {
-        var j = null;
-        try { j = JSON.parse(t); } catch (e) {}
-        if (!r.ok) {
-          var msg = (j && j.error && j.error.message) || ('HTTP ' + r.status);
-          var err = new Error(friendlyError(r.status, msg, !key));
-          err.status = r.status;
-          throw err;
-        }
-        var c = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-        if (typeof c !== 'string' || !c.trim()) {
-          var e2 = new Error('رد فارغ من النموذج');
-          e2.status = 502;
-          throw e2;
-        }
-        return { content: c, model: (j && j.model) || model, usage: j && j.usage };
-      });
+  /* ---------------- المزوّدون ---------------- */
+  var CFG = { openrouter: null, gemini: null };
+  var GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
+  var GEMINI_MODEL = 'gemini-3.5-flash';
+  var GEMINI_MODEL_LITE = 'gemini-3.5-flash-lite';
+
+  function setKeys(o) {
+    CFG.openrouter = (o && o.openrouter) || null;
+    CFG.gemini = (o && o.gemini) || null;
+  }
+  function providerName() {
+    if (CFG.openrouter) return 'openrouter';
+    if (CFG.gemini) return 'gemini';
+    return 'pollinations';
+  }
+
+  function geminiBody(messages, maxTokens) {
+    var sys = [], user = [];
+    messages.forEach(function (m) {
+      if (m.role === 'system') sys.push(m.content);
+      else user.push(m.content);
     });
+    var text = (sys.length ? ('تعليمات النظام:\n' + sys.join('\n') + '\n\n') : '') + user.join('\n\n');
+    return { contents: [{ role: 'user', parts: [{ text: text }] }], generationConfig: { maxOutputTokens: maxTokens, temperature: 0.35 } };
+  }
+  function geminiParse(j) {
+    var parts = (j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+    var out = '';
+    parts.forEach(function (p) { if (p.text) out += p.text; });
+    return out;
   }
 
-  /* يحاول النماذج بالترتيب حتى ينجح أحدها ويتجاوز التحقق. */
-  function ask(key, messages, maxTokens, opts) {
-    opts = opts || {};
-    var models = key ? (opts.models || MODELS) : [POLL_MODEL];
-    var lastErr = null;
-    var fails = [];
-    var i = 0;
-    function next() {
-      if (i >= models.length) {
-        return Promise.reject(new Error('تعذر الحصول على رد من النماذج المجانية: ' + fails.slice(0, 3).map(function (f) { return f; }).join(' | ')));
-      }
-      var model = models[i++];
-      if (opts.onTry) opts.onTry(model);
-      return callModel(key, model, messages, maxTokens, opts.signal).then(function (res) {
-        if (opts.validate && !opts.validate(res.content)) {
-          lastErr = new Error('رد غير مكتمل');
-          return next();
-        }
-        return res;
-      }).catch(function (e) {
-        if (e && e.name === 'AbortError') throw e;
-        lastErr = e;
-        fails.push(model.split('/')[0] + ':' + (e && e.message ? e.message.slice(0, 90) : 'خطأ'));
-        return sleep(700).then(next);
-      });
-    }
-    return next();
-  }
-
-  /* ---------------- بث الرد ---------------- */
-  function callModelStream(key, model, messages, maxTokens, onDelta, signal) {
-    var body = { model: modelFor(key, model), messages: messages, max_tokens: maxTokens, temperature: 0.35, stream: true };
-    return fetch(endpointFor(key), {
-      method: 'POST',
-      headers: headersFor(key),
-      body: JSON.stringify(body),
-      signal: signal
-    }).then(function (r) {
-      if (!r.ok) {
+  /* ---------------- OpenRouter / Pollinations / Gemini ---------------- */
+  function callModel(key, model, messages, maxTokens, signal) {
+    var prov = providerName();
+    if (prov === 'gemini') {
+      return fetch(GEMINI_BASE + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(CFG.gemini), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(geminiBody(messages, maxTokens)), signal: signal
+      }).then(function (r) {
         return r.text().then(function (t) {
           var j = null; try { j = JSON.parse(t); } catch (e) {}
-          var err = new Error(friendlyError(r.status, (j && j.error && j.error.message) || ('HTTP ' + r.status), !key));
-          err.status = r.status;
-          throw err;
-        });
-      }
-      var reader = r.body.getReader();
-      var dec = new TextDecoder();
-      var buf = '', content = '';
-      function pump() {
-        return reader.read().then(function (res) {
-          if (res.done) return { content: content, model: model };
-          buf += dec.decode(res.value, { stream: true });
-          var lines = buf.split('\n');
-          buf = lines.pop();
-          for (var i = 0; i < lines.length; i++) {
-            var line = lines[i].trim();
-            if (!line || line.indexOf('data:') !== 0) continue;
-            var payload = line.slice(5).trim();
-            if (payload === '[DONE]') continue;
-            try {
-              var j = JSON.parse(payload);
-              var d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
-              if (d) { content += d; if (onDelta) onDelta(d, content.length); }
-            } catch (e) {}
+          if (!r.ok || (j && j.error)) {
+            var err = new Error(friendlyError(r.status, (j && j.error && j.error.message) || ('HTTP ' + r.status), false));
+            err.status = r.status; throw err;
           }
-          return pump();
+          var c = geminiParse(j);
+          if (!c.trim()) { var e2 = new Error('رد فارغ من النموذج'); e2.status = 502; throw e2; }
+          return { content: c, model: GEMINI_MODEL };
         });
-      }
-      return pump();
-    });
+      });
+    }
+    var body = { model: modelFor(key, model), messages: messages, max_tokens: maxTokens, temperature: 0.35 };
+    return fetch(endpointFor(key), { method: 'POST', headers: headersFor(key), body: JSON.stringify(body), signal: signal })
+      .then(function (r) {
+        return r.text().then(function (t) {
+          var j = null; try { j = JSON.parse(t); } catch (e) {}
+          if (!r.ok) {
+            var err = new Error(friendlyError(r.status, (j && j.error && j.error.message) || ('HTTP ' + r.status), !key));
+            err.status = r.status; throw err;
+          }
+          var c = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+          if (typeof c !== 'string' || !c.trim()) { var e2 = new Error('رد فارغ من النموذج'); e2.status = 502; throw e2; }
+          return { content: c, model: (j && j.model) || model, usage: j && j.usage };
+        });
+      });
+  }
+
+  function callModelStream(key, model, messages, maxTokens, onDelta, signal) {
+    /* البث متاح مع OpenRouter؛ غيره يعيد الرد كاملا في دفعة واحدة */
+    if (providerName() !== 'openrouter') {
+      return callModel(key, model, messages, maxTokens, signal).then(function (res) {
+        if (onDelta) onDelta(res.content, res.content.length);
+        return res;
+      });
+    }
+    var body = { model: modelFor(key, model), messages: messages, max_tokens: maxTokens, temperature: 0.35, stream: true };
+    return fetch(endpointFor(key), { method: 'POST', headers: headersFor(key), body: JSON.stringify(body), signal: signal })
+      .then(function (r) {
+        if (!r.ok) {
+          return r.text().then(function (t) {
+            var j = null; try { j = JSON.parse(t); } catch (e) {}
+            var err = new Error(friendlyError(r.status, (j && j.error && j.error.message) || ('HTTP ' + r.status), !key));
+            err.status = r.status; throw err;
+          });
+        }
+        var reader = r.body.getReader();
+        var dec = new TextDecoder();
+        var buf = '', content = '';
+        function pump() {
+          return reader.read().then(function (res) {
+            if (res.done) return { content: content, model: model };
+            buf += dec.decode(res.value, { stream: true });
+            var lines = buf.split('\n');
+            buf = lines.pop();
+            for (var i = 0; i < lines.length; i++) {
+              var line = lines[i].trim();
+              if (!line || line.indexOf('data:') !== 0) continue;
+              var payload = line.slice(5).trim();
+              if (payload === '[DONE]') continue;
+              try {
+                var j = JSON.parse(payload);
+                var d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+                if (d) { content += d; if (onDelta) onDelta(d, content.length); }
+              } catch (e) {}
+            }
+            return pump();
+          });
+        }
+        return pump();
+      });
   }
 
   function askStream(key, messages, maxTokens, opts) {
     opts = opts || {};
-    var models = key ? (opts.models || MODELS) : [POLL_MODEL];
+    var models = (providerName() === 'openrouter') ? (opts.models || MODELS) : ['default'];
     var fails = [];
     var i = 0;
     function next() {
@@ -682,6 +689,8 @@
 
   return {
     runPipeline: runPipeline,
+    setKeys: setKeys,
+    providerName: providerName,
     stageBrief: stageBrief,
     stageCode: stageCode,
     stageReview: stageReview,
