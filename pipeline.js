@@ -57,6 +57,72 @@
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   /* ---------------- OpenRouter ---------------- */
+  /* ---------------- اختيار النموذج ---------------- */
+  var MODELS_URL = 'https://openrouter.ai/api/v1/models';
+  var CHOSEN = null;
+
+  function setModel(id) { CHOSEN = id || null; }
+  function chosenModel() { return CHOSEN; }
+
+  function fetchFreeModels() {
+    return fetch(MODELS_URL).then(function (r) { return r.json(); }).then(function (j) {
+      var list = (j && j.data) || [];
+      var free = list.filter(function (m) {
+        var p = m.pricing || {};
+        var zero = function (v) { return v === '0' || v === '0.0' || v === '0.00' || Number(v) === 0; };
+        var outs = (m.architecture && m.architecture.output_modalities) || ['text'];
+        return zero(p.prompt) && zero(p.completion) && outs.indexOf('text') >= 0;
+      }).map(function (m) {
+        return { id: m.id, name: (m.name || m.id), ctx: m.context_length || 0 };
+      });
+      free.sort(function (a, b) { return b.ctx - a.ctx; });
+      return free;
+    });
+  }
+
+  function preferredModel(list) {
+    var prefs = ['z-ai/glm-5.3', 'nvidia/nemotron-3-ultra', 'z-ai/glm-latest', 'prime-intellect/intellect-4', 'google/gemma-4-31b'];
+    for (var i = 0; i < prefs.length; i++) {
+      for (var k = 0; k < list.length; k++) if (list[k].id.indexOf(prefs[i]) === 0) return list[k].id;
+    }
+    return list.length ? list[0].id : null;
+  }
+
+  /* فحص حقيقي للمفتاح والنموذج: نداء صغير واحد */
+  function validateKey(key, model) {
+    if (!key) return Promise.resolve({ ok: false, kind: 'nokey', message: 'لا يوجد مفتاح.' });
+    var t0 = Date.now();
+    return fetch(ENDPOINT, {
+      method: 'POST',
+      headers: headersFor(key),
+      body: JSON.stringify({ model: model, messages: [{ role: 'user', content: 'قل: تم' }], max_tokens: 16 })
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null; try { j = JSON.parse(t); } catch (e) {}
+        if (r.ok) {
+          var c = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+          if (typeof c === 'string') return { ok: true, ms: Date.now() - t0, model: model };
+          return { ok: false, kind: 'model', message: 'النموذج لم يرجع ردا. جرّب نموذجا آخر.' };
+        }
+        var msg = (j && j.error && j.error.message) || ('HTTP ' + r.status);
+        if (r.status === 401) return { ok: false, kind: 'key', message: 'المفتاح غير صالح أو محذوف. تأكد من نسخه كاملا من openrouter.ai/keys.' };
+        if (r.status === 402) return { ok: false, kind: 'credit', message: 'لا يوجد رصيد في هذا المفتاح لهذا النموذج.' };
+        if (r.status === 429) {
+          var daily = /free-models-per-day|free_daily/i.test(msg) || /per-day/i.test(msg);
+          return { ok: false, kind: 'rate', message: daily
+            ? 'انتهت حصة النماذج المجانية اليومية لهذا المفتاح (50 طلبا في اليوم). تعود بعد منتصف الليل UTC، أو أضف رصيدا، أو ادخل بدون مفتاح.'
+            : 'الطلبات كثيرة الآن على هذا النموذج. انتظر دقيقة أو اختر نموذجا آخر.' };
+        }
+        if (r.status === 404 || /not a valid model|No endpoints found|model.*not found/i.test(msg)) {
+          return { ok: false, kind: 'model', message: 'النموذج غير متاح حاليا. اختر نموذجا آخر من القائمة.' };
+        }
+        return { ok: false, kind: 'other', message: msg.slice(0, 160) };
+      });
+    }).catch(function (e) {
+      return { ok: false, kind: 'net', message: 'تعذّر الوصول إلى OpenRouter: ' + (e && e.message ? e.message : 'خطأ شبكة') };
+    });
+  }
+
   /* ---------------- المزوّدون ---------------- */
   var CFG = { openrouter: null, gemini: null };
   var GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
@@ -172,24 +238,37 @@
 
   function ask(key, messages, maxTokens, opts) {
     opts = opts || {};
-    var models = (providerName() === 'openrouter') ? (opts.models || MODELS) : ['default'];
+    var models;
+    if (providerName() !== 'openrouter') models = ['default'];
+    else if (opts.models) models = opts.models;
+    else {
+      var chain = MODELS.slice();
+      if (CHOSEN) { chain = [CHOSEN].concat(MODELS.filter(function (m) { return m !== CHOSEN; })); }
+      models = chain;
+    }
     var fails = [];
     var i = 0;
     function next() {
       if (i >= models.length) {
-        return Promise.reject(new Error('تعذر الحصول على رد من النماذج المجانية: ' + fails.slice(0, 3).join(' | ')));
+        var uniq = [];
+        fails.forEach(function (f) { if (!uniq.some(function (u) { return u.msg === f.msg; })) uniq.push(f); });
+        var first = uniq[0] || { msg: 'خطأ غير معروف' };
+        var extra = uniq.length > 1 ? ' (وفشلت ' + uniq.length + ' محاولات)' : '';
+        var err = new Error(first.msg + extra);
+        err.hint = 'جرّب «إعادة» أو اختر نموذجا آخر من الإعدادات.';
+        return Promise.reject(err);
       }
       var model = models[i++];
       if (opts.onTry) opts.onTry(model);
       return callModel(key, model, messages, maxTokens, opts.signal).then(function (res) {
         if (opts.validate && !opts.validate(res.content)) {
-          fails.push(model.split('/')[0] + ':رد غير مكتمل');
+          fails.push({ model: model, msg: 'رد النموذج غير مكتمل' });
           return next();
         }
         return res;
       }).catch(function (e) {
         if (e && e.name === 'AbortError') throw e;
-        fails.push(model.split('/')[0] + ':' + (e && e.message ? e.message.slice(0, 60) : 'خطأ'));
+        fails.push({ model: model, msg: (e && e.message ? e.message.slice(0, 140) : 'خطأ') });
         return sleep(700).then(next);
       });
     }
@@ -198,24 +277,37 @@
 
   function askStream(key, messages, maxTokens, opts) {
     opts = opts || {};
-    var models = (providerName() === 'openrouter') ? (opts.models || MODELS) : ['default'];
+    var models;
+    if (providerName() !== 'openrouter') models = ['default'];
+    else if (opts.models) models = opts.models;
+    else {
+      var chain = MODELS.slice();
+      if (CHOSEN) { chain = [CHOSEN].concat(MODELS.filter(function (m) { return m !== CHOSEN; })); }
+      models = chain;
+    }
     var fails = [];
     var i = 0;
     function next() {
       if (i >= models.length) {
-        return Promise.reject(new Error('تعذر الحصول على رد من النماذج المجانية: ' + fails.slice(0, 3).join(' | ')));
+        var uniq = [];
+        fails.forEach(function (f) { if (!uniq.some(function (u) { return u.msg === f.msg; })) uniq.push(f); });
+        var first = uniq[0] || { msg: 'خطأ غير معروف' };
+        var extra = uniq.length > 1 ? ' (وفشلت ' + uniq.length + ' محاولات)' : '';
+        var err = new Error(first.msg + extra);
+        err.hint = 'جرّب «إعادة» أو اختر نموذجا آخر من الإعدادات.';
+        return Promise.reject(err);
       }
       var model = models[i++];
       if (opts.onTry) opts.onTry(model);
       return callModelStream(key, model, messages, maxTokens, opts.onDelta, opts.signal).then(function (res) {
         if (opts.validate && !opts.validate(res.content)) {
-          fails.push(model.split('/')[0] + ':رد غير مكتمل');
+          fails.push({ model: model, msg: 'رد النموذج غير مكتمل' });
           return next();
         }
         return res;
       }).catch(function (e) {
         if (e && e.name === 'AbortError') throw e;
-        fails.push(model.split('/')[0] + ':' + (e && e.message ? e.message.slice(0, 60) : 'خطأ'));
+        fails.push({ model: model, msg: (e && e.message ? e.message.slice(0, 140) : 'خطأ') });
         return sleep(500).then(next);
       });
     }
@@ -724,6 +816,11 @@
   return {
     runPipeline: runPipeline,
     setKeys: setKeys,
+    fetchFreeModels: fetchFreeModels,
+    preferredModel: preferredModel,
+    validateKey: validateKey,
+    setModel: setModel,
+    chosenModel: chosenModel,
     providerName: providerName,
     stageBrief: stageBrief,
     stageCode: stageCode,
