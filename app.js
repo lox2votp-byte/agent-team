@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  window.__build = 'b17';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
+  window.__build = 'b18';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
   var KEY = null;          /* ذاكرة الجلسة فقط */
   var GKEY = null;
   var LS_GKEY = 'agent-team.google-key';
@@ -203,7 +203,7 @@
 
     var cbody = document.createElement('div');
     cbody.className = 'card-body';
-    cbody.innerHTML = '<p class="tag">' + esc(note || '') + '</p>';
+    if (note && note !== (pack.tagline || '')) cbody.innerHTML = '<p class="tag">' + esc(note) + '</p>';
 
     var acts = document.createElement('div');
     acts.className = 'acts';
