@@ -322,7 +322,7 @@
       window.__runState = 'done';
     }).catch(function (e) {
       clearAllTyping();
-      addMsg({ agent: 'james', text: 'تعذّر إكمال البناء: ' + (e && e.message ? e.message : 'خطأ') + '\nجرّب مرة أخرى أو غيّر صياغة الفكرة.' });
+      addMsg({ agent: 'james', text: 'تعذّر إكمال البناء: ' + (e && e.message ? e.message : 'خطأ') + (e && e.hint ? '\n' + e.hint : '\nجرّب مرة أخرى أو غيّر صياغة الفكرة.') });
       setBusy(false); window.__runState = 'error';
     });
   }
@@ -399,7 +399,7 @@
       }, 500);
     }).catch(function (e) {
       clearAllTyping();
-      addMsg({ agent: 'michael', text: 'تعذّر تطبيق التعديل: ' + (e && e.message ? e.message : 'خطأ') });
+      addMsg({ agent: 'michael', text: 'تعذّر تطبيق التعديل: ' + (e && e.message ? e.message : 'خطأ') + (e && e.hint ? '\n' + e.hint : '') });
       setBusy(false); window.__runState = 'error';
     });
   }
