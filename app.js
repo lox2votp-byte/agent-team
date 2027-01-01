@@ -1,109 +1,181 @@
-/* واجهة الموقع: عرض الفريق، تشغيل الخط، الاختبار الحقيقي، وبناء APK. */
+/* واجهة المحادثة: شاشة المفتاح، محادثة الوكلاء، بطاقات النتيجة، والتعديلات بعد البناء. */
 (function () {
   'use strict';
-
   var $ = function (id) { return document.getElementById(id); };
-  var KEY = null;              /* في الذاكرة فقط */
-  var ABORT = null;
-  var lastCode = '';
-  var lastBrief = null;
-  var lastPack = null;
-
+  var KEY = null;          /* ذاكرة الجلسة فقط */
+  var GKEY = null;
   var AG = {};
   Pipeline.AGENTS.forEach(function (a) { AG[a.id] = a; });
 
-  /* ---------------- بناء الواجهة ---------------- */
-  function el(tag, cls, html) {
-    var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (html != null) e.innerHTML = html;
-    return e;
+  var S = { brief: null, code: null, pack: null, version: 0, busy: false };
+  var typings = {};
+
+  /* ---------------- الشاشات ---------------- */
+  function show(name) {
+    ['welcome', 'key', 'chat'].forEach(function (n) { $('screen-' + n).hidden = (n !== name); });
+    if (name === 'chat') setTimeout(function () { $('input').focus(); }, 120);
   }
 
   function renderTeam() {
-    var box = $('team');
+    var box = $('teamRow');
     box.innerHTML = '';
     Pipeline.AGENTS.forEach(function (a) {
-      var card = el('div', 'agent');
-      card.id = 'agent-' + a.id;
-      card.innerHTML =
-        '<span class="av"><img src="avatars/' + a.id + '-round.png" alt="' + a.name + '"></span>' +
-        '<b>' + a.name + '</b><small>' + a.bio + '</small>' +
-        '<span class="state"><i></i><span class="st">بانتظار الفكرة</span></span>';
-      box.appendChild(card);
-    });
-    var steps = $('steps');
-    steps.innerHTML = '';
-    Pipeline.AGENTS.forEach(function (a) {
-      var s = el('div', 'step');
-      s.id = 'step-' + a.id;
-      s.innerHTML = '<img src="avatars/' + a.id + '-round.png" alt=""><span>' + a.name + ' — ' + a.role + '</span>';
-      steps.appendChild(s);
+      var d = document.createElement('div');
+      d.className = 'av-item';
+      d.innerHTML = '<img src="avatars/' + a.id + '-round.png" alt="' + a.name + '"><b>' + a.name + '</b><small>' + a.role + '</small>';
+      box.appendChild(d);
     });
   }
 
-  function setStatus(agentId, state, label) {
-    var card = $('agent-' + agentId);
-    var step = $('step-' + agentId);
-    if (card) {
-      card.setAttribute('data-active', state === 'work' ? '1' : '0');
-      card.setAttribute('data-done', state === 'done' ? '1' : '0');
-      card.setAttribute('data-error', state === 'error' ? '1' : '0');
-      card.querySelector('.st').textContent = label || (state === 'work' ? 'يعمل الآن' : state === 'done' ? 'انتهى' : state === 'error' ? 'تعذّر' : 'بانتظار');
-    }
-    if (step) step.setAttribute('data-s', state);
+  /* ---------------- عناصر المحادثة ---------------- */
+  function feed() {
+    var inner = $('feed').querySelector('.feed-inner');
+    if (!inner) { inner = document.createElement('div'); inner.className = 'feed-inner'; $('feed').appendChild(inner); }
+    return inner;
+  }
+  function scrollEnd() {
+    var f = $('feed');
+    setTimeout(function () { f.scrollTop = f.scrollHeight; }, 40);
   }
 
-  function avatarFor(id) {
-    if (id === 'user') return null;
-    var a = AG[id];
-    return a ? 'avatars/' + a.id + '-round.png' : null;
-  }
-
-  function addMessage(m) {
-    var wrap = el('div', 'msg');
-    wrap.setAttribute('data-role', m.agent === 'user' ? 'user' : 'agent');
-    var body = el('div', 'body');
-    var who = el('div', 'who');
-    var av = avatarFor(m.agent);
-    if (av) {
-      var img = el('img', 'av');
-      img.src = av;
-      img.alt = AG[m.agent].name;
+  function addMsg(m) {
+    var wrap = document.createElement('div');
+    var isUser = m.agent === 'user';
+    wrap.className = 'msg' + (isUser ? ' user' : '');
+    var body = document.createElement('div');
+    body.className = 'body';
+    if (!isUser) {
+      var img = document.createElement('img');
+      img.className = 'av'; img.src = 'avatars/' + m.agent + '-round.png'; img.alt = AG[m.agent].name;
       wrap.appendChild(img);
-      who.innerHTML = '<b>' + AG[m.agent].name + '</b> · ' + AG[m.agent].role;
-    } else {
-      who.innerHTML = '<b>أنت</b>';
     }
+    var who = document.createElement('div');
+    who.className = 'who';
+    who.innerHTML = isUser ? '<b>أنت</b>' : ('<b>' + AG[m.agent].name + '</b><span>' + AG[m.agent].role + '</span>');
     body.appendChild(who);
-    var bub = el('div', 'bubble');
-    if (m.kind === 'code') {
-      bub.textContent = m.text;
-      var det = el('details', 'code');
-      var sum = el('summary', null, 'إظهار الكود الكامل');
-      var pre = el('pre');
-      pre.textContent = lastCode;
-      det.appendChild(sum);
-      det.appendChild(pre);
-      bub.appendChild(det);
-    } else {
-      bub.textContent = m.text;
+    var bub = document.createElement('div');
+    bub.className = 'bubble';
+    bub.textContent = m.text;
+    if (m.kind === 'code' && m.code) {
+      var det = document.createElement('details');
+      var sum = document.createElement('summary'); sum.textContent = 'إظهار الكود الكامل';
+      var pre = document.createElement('pre'); pre.textContent = m.code;
+      det.appendChild(sum); det.appendChild(pre); bub.appendChild(det);
     }
     body.appendChild(bub);
     wrap.appendChild(body);
-    $('transcript').appendChild(wrap);
-    wrap.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    feed().appendChild(wrap);
+    scrollEnd();
+    return wrap;
   }
+
+  function addTyping(agentId) {
+    if (typings[agentId]) return;
+    var wrap = document.createElement('div');
+    wrap.className = 'msg';
+    wrap.innerHTML = '<img class="av" src="avatars/' + agentId + '-round.png" alt="">' +
+      '<div class="body"><div class="who"><b>' + AG[agentId].name + '</b><span>' + AG[agentId].role + '</span></div>' +
+      '<div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div></div>';
+    feed().appendChild(wrap);
+    typings[agentId] = wrap;
+    scrollEnd();
+  }
+  function clearTyping(agentId) {
+    if (typings[agentId]) { typings[agentId].remove(); delete typings[agentId]; }
+  }
+  function clearAllTyping() { Object.keys(typings).forEach(clearTyping); }
+
+  function setNote(t) { $('composerNote').textContent = t; }
 
   function toast(msg, isErr) {
-    var t = $('toast');
-    t.textContent = msg;
-    t.className = 'toast on' + (isErr ? ' err' : '');
-    clearTimeout(t._h);
-    t._h = setTimeout(function () { t.className = 'toast'; }, 5200);
+    var t = $('toast'); t.textContent = msg; t.className = 'toast on' + (isErr ? ' err' : '');
+    clearTimeout(t._h); t._h = setTimeout(function () { t.className = 'toast'; }, 5000);
   }
 
-  /* ---------------- فحص إيما الحقيقي ---------------- */
+  /* ---------------- بطاقة النتيجة ---------------- */
+  function addCard(pack, code, version, note) {
+    var wrap = document.createElement('div');
+    wrap.className = 'msg';
+    wrap.innerHTML = '<img class="av" src="avatars/olivia-round.png" alt="أوليفيا">';
+    var body = document.createElement('div');
+    body.className = 'body';
+    body.innerHTML = '<div class="who"><b>أوليفيا</b><span>التجميع والتسليم</span></div>';
+
+    var card = document.createElement('div');
+    card.className = 'card';
+
+    var head = document.createElement('div');
+    head.className = 'card-head';
+    var cv = document.createElement('canvas'); cv.width = 112; cv.height = 112;
+    var icon = ApkBuild.makeIcon(pack, 112);
+    cv.getContext('2d').drawImage(icon, 0, 0);
+    var h = document.createElement('div');
+    h.innerHTML = '<h3>' + esc(pack.appName) + '</h3><small>' + esc(pack.tagline || '') + '</small>';
+    var ver = document.createElement('span'); ver.className = 'ver'; ver.textContent = 'نسخة ' + version;
+    head.appendChild(cv); head.appendChild(h); head.appendChild(ver);
+
+    var cbody = document.createElement('div');
+    cbody.className = 'card-body';
+    cbody.innerHTML = '<p class="tag">' + esc(note || '') + '</p>';
+
+    var acts = document.createElement('div');
+    acts.className = 'acts';
+
+    var btnPreview = document.createElement('button');
+    btnPreview.className = 'act'; btnPreview.type = 'button'; btnPreview.textContent = 'معاينة ملء الشاشة';
+    btnPreview.addEventListener('click', function () { openModal(pack.appName, code); });
+
+    var aCode = document.createElement('a');
+    aCode.className = 'act'; aCode.textContent = 'تنزيل الكود';
+    var codeBlob = new Blob([code], { type: 'text/html;charset=utf-8' });
+    aCode.href = URL.createObjectURL(codeBlob);
+    aCode.download = (pack.packageHint || 'app') + '.html';
+
+    var aApk = document.createElement('a');
+    aApk.className = 'act primary'; aApk.setAttribute('aria-disabled', 'true');
+    aApk.textContent = 'تجهيز APK…';
+
+    acts.appendChild(btnPreview); acts.appendChild(aCode); acts.appendChild(aApk);
+    cbody.appendChild(acts);
+
+    var p = document.createElement('p'); p.className = 'card-note'; p.textContent = 'جاري بناء ملف APK وتوقيعه…';
+    cbody.appendChild(p);
+
+    card.appendChild(head); card.appendChild(cbody);
+    body.appendChild(card);
+    wrap.appendChild(body);
+    feed().appendChild(wrap);
+    scrollEnd();
+
+    ApkBuild.buildApk({ html: code, appName: pack.appName, pack: pack }).then(function (res) {
+      var blob = new Blob([res.bytes], { type: 'application/vnd.android.package-archive' });
+      aApk.href = URL.createObjectURL(blob);
+      aApk.download = (pack.packageHint || 'app') + '.apk';
+      aApk.setAttribute('aria-disabled', 'false');
+      aApk.textContent = 'تنزيل APK';
+      p.textContent = 'APK جاهز: ' + (res.bytes.length / 1048576).toFixed(2) + ' م.ب · الحزمة ' + res.pkg + ' · موقّع v2. لم يُجرَّب التثبيت على جهاز.';
+      if (window.__lastRun) window.__lastRun.apkUrl = aApk.href;
+    }).catch(function (e) {
+      aApk.textContent = 'APK غير متاح';
+      p.textContent = 'تعذّر بناء APK: ' + (e && e.message ? e.message : 'خطأ');
+    });
+
+    return { card: card, apkLink: aApk };
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function openModal(title, code) {
+    $('modalTitle').textContent = title || 'معاينة التطبيق';
+    $('modalFrame').srcdoc = injectShim(code, 'modal' + Date.now());
+    $('modal').hidden = false;
+  }
+
+  /* ---------------- فحص إيما ---------------- */
   var SHIM = [
     '(function(){',
     'try{window.localStorage.getItem("__t")}catch(e){',
@@ -114,6 +186,7 @@
     ' try{Object.defineProperty(window,"localStorage",{value:mk,configurable:true})}catch(e2){}',
     ' try{Object.defineProperty(window,"sessionStorage",{value:mk,configurable:true})}catch(e3){}',
     '}',
+    '}catch(e){}',
     'try{',
     ' window.addEventListener("error",function(e){parent.postMessage({__t:TAG,type:"error",msg:(e.message||"خطأ")+" (سطر "+(e.lineno||"?")+")"},"*")},true);',
     ' window.addEventListener("unhandledrejection",function(e){parent.postMessage({__t:TAG,type:"error",msg:"وعد مرفوض: "+((e.reason&&e.reason.message)||e.reason)},"*")},true);',
@@ -125,10 +198,7 @@
   function injectShim(html, tag) {
     var shim = '<script>' + SHIM.replace(/TAG/g, JSON.stringify(tag)) + '<\/script>';
     var i = html.search(/<head[^>]*>/i);
-    if (i >= 0) {
-      var end = html.indexOf('>', i) + 1;
-      return html.slice(0, end) + shim + html.slice(end);
-    }
+    if (i >= 0) { var end = html.indexOf('>', i) + 1; return html.slice(0, end) + shim + html.slice(end); }
     return shim + html;
   }
 
@@ -143,19 +213,13 @@
     if (m) {
       var p = m[1].split(',').map(function (x) { return parseFloat(x); });
       if (p.length >= 3 && (p.length < 4 || p[3] >= 0.85)) return [p[0] | 0, p[1] | 0, p[2] | 0];
-      return null;
     }
     return null;
   }
-
   function lum(rgb) {
-    var a = rgb.map(function (v) {
-      v /= 255;
-      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-    });
+    var a = rgb.map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
     return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
   }
-
   function contrast(a, b) {
     var l1 = lum(a), l2 = lum(b);
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
@@ -164,65 +228,41 @@
   function staticChecks(html, brief) {
     var checks = [];
     function add(name, ok, detail) { checks.push({ name: name, ok: !!ok, detail: detail || '' }); }
-
-    add('اتجاه الصفحة عربي', /<html[^>]+dir=["']rtl["']/i.test(html), 'يجب أن يكون <html dir="rtl" lang="ar">');
-    add('وسم العرض للهاتف', /<meta[^>]+name=["']viewport["']/i.test(html), 'بدون viewport ستبدو الصفحة مصغّرة على الهاتف');
-    add('حجم معقول', html.length < 600 * 1024, 'الحجم ' + Math.round(html.length / 1024) + ' كيلوبايت');
-
-    var ext = [];
-    var re = /(?:src|href)\s*=\s*["'](https?:\/\/[^"']+)["']/gi, mm;
-    while ((mm = re.exec(html))) {
-      if (!/w3\.org/i.test(mm[1])) ext.push(mm[1]);
-    }
-    add('لا موارد خارجية', ext.length === 0, ext.length ? ('روابط خارجية: ' + ext.slice(0, 3).join('، ')) : 'كل شيء داخل الملف');
-
-    /* تباين الألوان المعلنة */
-    var pairs = [], worst = null;
-    var ruleRe = /([^{}]{1,200})\{([^{}]*)\}/g, r;
+    add('اتجاه الصفحة عربي', /<html[^>]+dir=["']rtl["']/i.test(html), 'يجب <html dir="rtl" lang="ar">');
+    add('وسم العرض للهاتف', /<meta[^>]+name=["']viewport["']/i.test(html), 'بدون viewport ستبدو مصغّرة');
+    add('حجم معقول', html.length < 900 * 1024, Math.round(html.length / 1024) + ' كيلوبايت');
+    var ext = [], re = /(?:src|href)\s*=\s*["'](https?:\/\/[^"']+)["']/gi, mm;
+    while ((mm = re.exec(html))) { if (!/w3\.org/i.test(mm[1])) ext.push(mm[1]); }
+    add('لا موارد خارجية', ext.length === 0, ext.length ? ('روابط: ' + ext.slice(0, 3).join('، ')) : 'كل شيء داخل الملف');
+    var pairs = [], worst = null, ruleRe = /([^{}]{1,200})\{([^{}]*)\}/g, r;
     while ((r = ruleRe.exec(html))) {
-      var decls = r[2];
-      var fg = decls.match(/(?:^|;)\s*color\s*:\s*([^;]+)/i);
-      var bg = decls.match(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/i);
+      var fg = r[2].match(/(?:^|;)\s*color\s*:\s*([^;]+)/i);
+      var bg = r[2].match(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/i);
       if (fg && bg) {
         var a = parseColor(fg[1]), b = parseColor(bg[1]);
-        if (a && b) {
-          var c = contrast(a, b);
-          pairs.push(c);
-          if (!worst || c < worst.c) worst = { c: c, sel: r[1].trim().slice(0, 40), fg: fg[1].trim(), bg: bg[1].trim() };
-        }
+        if (a && b) { var c = contrast(a, b); pairs.push(c); if (!worst || c < worst.c) worst = { c: c, sel: r[1].trim().slice(0, 40) }; }
       }
     }
     var bad = pairs.filter(function (c) { return c < 3; });
-    add('تباين الألوان', bad.length === 0,
-      pairs.length ? (bad.length ? ('أقل تباين ' + (worst ? worst.c.toFixed(2) : '?') + ':1 في «' + worst.sel + '»') : ('أقل تباين ' + Math.min.apply(null, pairs).toFixed(2) + ':1')) : 'لم أجد أزواج ألوان صريحة لقياسها');
-
-    /* تباين ألوان الموجز */
+    add('تباين الألوان', bad.length === 0, pairs.length ? (bad.length ? ('أقل تباين ' + worst.c.toFixed(2) + ':1 في «' + worst.sel + '»') : ('أقل تباين ' + Math.min.apply(null, pairs).toFixed(2) + ':1')) : 'لا أزواج صريحة لقياسها');
     if (brief && brief.style) {
-      var bt = parseColor(brief.style.text || '#ffffff');
-      var bb = parseColor(brief.style.bg || '#0f172a');
-      if (bt && bb) {
-        var bc = contrast(bt, bb);
-        add('تباين النص الأساسي', bc >= 3, 'النسبة ' + bc.toFixed(2) + ':1 بين ' + brief.style.text + ' و' + brief.style.bg);
-      }
+      var bt = parseColor(brief.style.text || '#ffffff'), bb = parseColor(brief.style.bg || '#0f172a');
+      if (bt && bb) add('تباين النص الأساسي', contrast(bt, bb) >= 3, contrast(bt, bb).toFixed(2) + ':1');
     }
-
-    /* عناصر تفاعلية */
     var interactive = (html.match(/<button|<input|<select|<textarea|onclick=/gi) || []).length;
     add('عناصر تفاعلية', interactive > 0, interactive + ' عنصرا');
-
     return checks;
   }
 
   function testApp(html, brief) {
     return new Promise(function (resolve) {
-      var errors = [];
-      var tag = 't' + Math.random().toString(36).slice(2);
-      var done = false;
+      var errors = [], tag = 't' + Math.random().toString(36).slice(2), done = false;
+      var frame = document.createElement('iframe');
       function finish() {
         if (done) return;
         done = true;
         window.removeEventListener('message', onMsg);
-        if (frame && frame.parentNode) frame.parentNode.removeChild(frame);
+        if (frame.parentNode) frame.parentNode.removeChild(frame);
         resolve({ errors: errors.slice(0, 20), checks: staticChecks(html, brief) });
       }
       function onMsg(ev) {
@@ -232,7 +272,6 @@
         else if (d.type === 'console') errors.push('console.error: ' + String(d.msg).slice(0, 200));
       }
       window.addEventListener('message', onMsg);
-      var frame = document.createElement('iframe');
       frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-modals');
       frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:390px;height:800px;border:0;visibility:hidden';
       frame.srcdoc = injectShim(html, tag);
@@ -241,179 +280,175 @@
     });
   }
 
-  /* ---------------- التحميل ---------------- */
-  function download(blob, name) {
-    var u = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = u; a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(u); }, 10000);
-  }
-
-  function fmtSize(n) { return (n / 1048576).toFixed(2) + ' م.ب'; }
-
-  /* ---------------- التشغيل ---------------- */
-  function run() {
-    var idea = $('idea').value.trim();
-    if (!KEY) { openKey(true); toast('ضع مفتاح OpenRouter أولا.', true); return; }
-    if (idea.length < 8) { toast('اكتب فكرة أوضح قليلا (سطر واحد يكفي).', true); return; }
-
-    $('run').hidden = false;
-    $('result').hidden = true;
-    $('transcript').innerHTML = '';
-    lastCode = ''; lastBrief = null; lastPack = null;
-    window.__lastRun = null;
-    window.__runState = 'running';
-    Pipeline.AGENTS.forEach(function (a) { setStatus(a.id, 'idle', 'بانتظار الدور'); });
-    $('start').disabled = true;
-    $('stop').hidden = false;
-    $('run').scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-    ABORT = new AbortController();
-
+  /* ---------------- البناء الأول ---------------- */
+  function startBuild(idea) {
+    S.busy = true; setBusy(true);
+    addMsg({ agent: 'user', text: idea });
+    setNote('الفريق يعمل الآن… اترك الصفحة مفتوحة.');
     Pipeline.runPipeline({
-      idea: idea,
-      key: KEY,
-      signal: ABORT.signal,
-      onStatus: function (agent, state, label) { setStatus(agent, state, label); },
-      onMessage: function (m) {
-        if (m.agent === 'michael' && m.kind === 'code') lastCode = '';
-        addMessage(m);
+      idea: idea, key: KEY,
+      onStatus: function (agent, st) {
+        if (st === 'work') addTyping(agent); else clearTyping(agent);
       },
-      onBrief: function (b) { lastBrief = b; },
+      onMessage: function (m) {
+        if (m.agent !== 'user') clearTyping(m.agent);
+        addMsg({ agent: m.agent, text: m.text, kind: m.kind, code: (m.agent === 'michael' ? S.pendingCode : null) });
+        if (m.agent === 'michael' && m.kind === 'code') { /* الكود يأتي في البطاقة */ }
+      },
+      onBrief: function (b) { S.brief = b; },
       testFn: testApp
     }).then(function (out) {
-      lastCode = out.code;
-      lastBrief = out.brief;
-      lastPack = out.pack;
-      showResult(out);
-    }).catch(function (e) {
-      console.error(e);
-      var aborted = e && e.name === 'AbortError';
-      window.__runState = aborted ? 'aborted' : 'error';
-      toast(aborted ? 'أوقفت العمل.' : ('توقف البناء: ' + (e && e.message ? e.message : 'خطأ غير معروف')), !aborted);
-      addMessage({ agent: 'james', text: aborted ? 'أوقفت العمل بناء على طلبك.' : ('تعذّر إكمال البناء: ' + (e && e.message ? e.message : 'خطأ') + '\nجرّب مرة أخرى، أو غيّر صياغة الفكرة.'), kind: 'text' });
-      $('start').disabled = false;
-      $('stop').hidden = true;
-    });
-  }
-
-  function showResult(out) {
-    $('result').hidden = false;
-    $('appName').textContent = out.pack.appName;
-    $('appTag').textContent = out.pack.tagline || out.brief.tagline || '';
-    var pkg = ApkBuild.slugPkg(out.pack.packageHint || out.pack.appName);
-    $('appPkg').textContent = pkg;
-
-    /* الأيقونة الكبيرة */
-    var big = $('iconBig');
-    var src = ApkBuild.makeIcon(out.pack, 256);
-    var ctx = big.getContext('2d');
-    ctx.clearRect(0, 0, 256, 256);
-    ctx.drawImage(src, 0, 0);
-
-    /* المعاينة */
-    var pv = $('preview');
-    pv.srcdoc = injectShim(out.code, 'pv' + Date.now());
-
-    /* الكود */
-    var codeBlob = new Blob([out.code], { type: 'text/html;charset=utf-8' });
-    var hl = $('htmlLink');
-    hl.href = URL.createObjectURL(codeBlob);
-    hl.download = (out.pack.packageHint || 'app') + '.html';
-
-    var notes = [];
-    if (out.emma && out.emma.issues && out.emma.issues.length) notes.push('ما أصلحته إيما: ' + out.emma.issues.join('، ') + '.');
-    var t = out.test || {};
-    var failed = (t.checks || []).filter(function (c) { return !c.ok; });
-    notes.push('فحص إيما: ' + ((t.errors || []).length) + ' خطأ تشغيل، و' + ((t.checks || []).length - failed.length) + '/' + (t.checks || []).length + ' فحصا ناجحا.');
-    if (failed.length) notes.push('ملاحظات متبقية: ' + failed.map(function (c) { return c.name; }).join('، ') + '.');
-    notes.push('ما لا تستطيع إيما فحصه: الشكل البصري، صحة المحتوى، وسلوك التطبيق على جهاز حقيقي.');
-    $('emmaNotes').innerHTML = notes.map(function (n) { return '• ' + escapeHtml(n); }).join('<br>');
-
-    $('apkProg').hidden = false;
-    $('apkProg').querySelector('i').style.width = '18%';
-    $('apkNote').textContent = 'جاري تجهيز ملف APK (الأيقونة، التغليف، التوقيع)…';
-    $('apkLink').setAttribute('aria-disabled', 'true');
-    $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-    ApkBuild.buildApk({ html: out.code, appName: out.pack.appName, pack: out.pack }).then(function (res) {
-      var blob = new Blob([res.bytes], { type: 'application/vnd.android.package-archive' });
-      var url = URL.createObjectURL(blob);
-      var a = $('apkLink');
-      a.href = url;
-      a.download = (out.pack.packageHint || 'app') + '.apk';
-      a.setAttribute('aria-disabled', 'false');
-      $('apkSize').textContent = ' — ' + fmtSize(res.bytes.length);
-      $('apkProg').querySelector('i').style.width = '100%';
-      $('apkNote').textContent = 'ملف APK جاهز: ' + fmtSize(res.bytes.length) + '، موقّع بمخطط v2، الحزمة ' + res.pkg + '.';
-      window.__lastRun = {
-        code: out.code, brief: out.brief, pack: out.pack, pkg: res.pkg,
-        apkUrl: url, apkSize: res.bytes.length,
-        emma: out.emma || null, test: out.test || null, test2: out.test2 || null,
-        finalText: out.finalText || '', models: out.modelsUsed || []
-      };
+      S.brief = out.brief; S.code = out.code; S.pack = out.pack; S.version = 1;
+      clearAllTyping();
+      var failed = ((out.test && out.test.checks) || []).filter(function (c) { return !c.ok; });
+      var note = (out.pack.tagline || '') + (failed.length ? ' · ملاحظات: ' + failed.map(function (c) { return c.name; }).join('، ') : '');
+      addCard(out.pack, out.code, 1, note);
+      window.__lastRun = { code: out.code, brief: out.brief, pack: out.pack, version: 1, emma: out.emma || null, test: out.test || null, test2: out.test2 || null };
+      setNote('يمكنك الآن طلب تعديل: «احذف الشريط العلوي»، «غيّر الألوان»، «أضف زر مشاركة»…');
+      setBusy(false);
       window.__runState = 'done';
-      $('start').disabled = false;
-      $('stop').hidden = true;
     }).catch(function (e) {
-      console.error(e);
-      window.__runState = 'apk-error';
-      $('apkNote').textContent = 'تعذّر بناء APK: ' + (e && e.message ? e.message : 'خطأ');
-      $('start').disabled = false;
-      $('stop').hidden = true;
+      clearAllTyping();
+      addMsg({ agent: 'james', text: 'تعذّر إكمال البناء: ' + (e && e.message ? e.message : 'خطأ') + '\nجرّب مرة أخرى أو غيّر صياغة الفكرة.' });
+      setBusy(false); window.__runState = 'error';
     });
   }
 
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  /* ---------------- التعديل بعد البناء ---------------- */
+  function applyEdit(instruction) {
+    S.busy = true; setBusy(true);
+    addMsg({ agent: 'user', text: instruction });
+    setNote('مايكل يطبّق التعديل…');
+
+    var wantsImage = /(صورة|صور|رسم|خلفية|شعار|أيقونة|photo|image|picture|illustration)/i.test(instruction);
+
+    var pre = Promise.resolve({ imgDataUrl: null, note: null });
+    if (wantsImage) {
+      if (!GKEY) {
+        pre = Promise.resolve({ imgDataUrl: Pipeline.svgPlaceholder(instruction, S.brief), note: 'لا يوجد مفتاح صور، فوضعت رسما بديلا (SVG) بدل صورة مولّدة.' });
+      } else {
+        pre = Pipeline.genImage(GKEY, instruction, S.brief).then(function (r) {
+          return { imgDataUrl: r.dataUrl, note: null };
+        }).catch(function (e) {
+          return { imgDataUrl: Pipeline.svgPlaceholder(instruction, S.brief), note: 'تعذّر توليد الصورة (' + (e && e.message ? e.message.slice(0, 120) : 'خطأ') + ')، فوضعت رسما بديلا (SVG).' };
+        });
+      }
+    }
+
+    pre.then(function (img) {
+      if (img.note) addMsg({ agent: 'olivia', text: img.note });
+      addTyping('michael');
+      return Pipeline.stageEdit(KEY, S.brief, S.code, instruction, { imgDataUrl: img.imgDataUrl }).then(function (r) {
+        clearTyping('michael');
+        S.code = r.code;
+        addMsg({ agent: 'michael', text: 'طبّقت التعديل: ' + instruction + '\nالملف الجديد ' + Math.round(r.code.length / 1024) + ' كيلوبايت.', code: r.code });
+
+        addTyping('emma');
+        return testApp(r.code, S.brief).then(function (t) {
+          clearTyping('emma');
+          var rep = Pipeline.reportText(t);
+          addMsg({ agent: 'emma', text: 'أعدت تشغيل النسخة الجديدة.\n' + rep.text });
+          if (!rep.errors.length && !rep.failed.length) return t;
+          addTyping('emma');
+          return Pipeline.stageReview(KEY, S.brief, r.code, rep.text, {}).then(function (rev) {
+            clearTyping('emma');
+            if (rev.fixed) {
+              S.code = rev.code;
+              addMsg({ agent: 'emma', text: 'أصلحت: ' + (rev.issues.join('، ') || 'أخطاء ظهرت في التشغيل') + '.' });
+              return testApp(rev.code, S.brief).then(function (t2) {
+                addMsg({ agent: 'emma', text: 'بعد الإصلاح: ' + (t2.errors.length ? (t2.errors.length + ' خطأ متبقٍ.') : 'لا أخطاء، والفحوص ناجحة.') });
+                return t2;
+              });
+            }
+            return t;
+          });
+        });
+      });
+    }).then(function (t) {
+      S.version += 1;
+      addTyping('olivia');
+      setTimeout(function () {
+        clearTyping('olivia');
+        var failed = (t && t.checks || []).filter(function (c) { return !c.ok; });
+        addCard(S.pack, S.code, S.version, (failed.length ? 'ملاحظات: ' + failed.map(function (c) { return c.name; }).join('، ') : 'التعديل مطبّق والفحص ناجح.'));
+        window.__lastRun = window.__lastRun || {};
+        window.__lastRun.code = S.code; window.__lastRun.version = S.version;
+        setNote('جاهز لتعديل آخر.');
+        setBusy(false);
+        window.__runState = 'done';
+      }, 500);
+    }).catch(function (e) {
+      clearAllTyping();
+      addMsg({ agent: 'michael', text: 'تعذّر تطبيق التعديل: ' + (e && e.message ? e.message : 'خطأ') });
+      setBusy(false); window.__runState = 'error';
     });
   }
 
-  /* ---------------- المفتاح ---------------- */
-  function openKey(force) {
-    var p = $('keyPanel');
-    if (force) p.hidden = false;
-    else p.hidden = !p.hidden;
-    if (!p.hidden) $('key').focus();
+  function setBusy(b) {
+    $('btnSend').disabled = b;
+    $('input').disabled = b;
+    if (!b) setTimeout(function () { $('input').focus(); }, 60);
   }
 
-  function saveKey() {
-    var v = $('key').value.trim();
-    if (!/^sk-or-[A-Za-z0-9_\-]+$/.test(v)) { toast('هذا لا يبدو مفتاح OpenRouter (يبدأ بـ sk-or-).', true); return; }
-    KEY = v;
-    $('key').value = '';
-    $('keyPanel').hidden = true;
-    $('keyBtn').className = 'keybtn on';
-    $('keyBtn').textContent = 'المفتاح جاهز ✓';
-    toast('تم. المفتاح في ذاكرة الصفحة فقط.');
-  }
-
-  function clearKey() {
-    KEY = null;
-    $('keyBtn').className = 'keybtn';
-    $('keyBtn').textContent = 'مفتاح OpenRouter';
-    $('key').value = '';
-    toast('مُسح المفتاح من الذاكرة.');
+  /* ---------------- المفاتيح ---------------- */
+  function refreshKeyUI() {
+    $('keyState').hidden = !KEY;
+    $('gkeyState').hidden = !GKEY;
+    $('chipKey').textContent = KEY ? 'مفتاح جاهز' : 'لا مفتاح';
+    $('chipKey').style.opacity = KEY ? '1' : '.6';
   }
 
   /* ---------------- الإقلاع ---------------- */
   renderTeam();
-  $('keyBtn').addEventListener('click', function () { openKey(false); });
-  $('keySave').addEventListener('click', saveKey);
-  $('keyClear').addEventListener('click', clearKey);
-  $('key').addEventListener('keydown', function (e) { if (e.key === 'Enter') saveKey(); });
-  $('start').addEventListener('click', run);
-  $('stop').addEventListener('click', function () {
-    if (ABORT) ABORT.abort();
-    $('stop').hidden = true;
-  });
-  if (!window.crypto || !crypto.subtle) {
-    toast('هذا المتصفح لا يدعم التوقيع عبر WebCrypto، فلن يعمل بناء APK.', true);
-  }
+  refreshKeyUI();
 
-  /* خطافات للاختبار الآلي: نفس شيفرة الفحص التي تستخدمها إيما، ونفس شيفرة بناء الحزمة */
+  $('btnStart').addEventListener('click', function () { show('key'); });
+  $('btnBack').addEventListener('click', function () { show('welcome'); });
+  $('btnSaveKey').addEventListener('click', function () {
+    var v = $('key').value.trim();
+    if (!/^sk-or-[A-Za-z0-9_\-]+$/.test(v)) { toast('هذا لا يبدو مفتاح OpenRouter (يبدأ بـ sk-or-).', true); return; }
+    KEY = v; $('key').value = ''; refreshKeyUI();
+    toast('تم حفظ المفتاح في هذه الجلسة.');
+  });
+  $('btnClearKey').addEventListener('click', function () { KEY = null; refreshKeyUI(); toast('مُسح المفتاح من الذاكرة.'); });
+  $('btnSaveGKey').addEventListener('click', function () {
+    var v = $('gkey').value.trim();
+    if (v && !/^AIza[A-Za-z0-9_\-]{20,}$/.test(v)) { toast('هذا لا يبدو مفتاح Google AI Studio (يبدأ بـ AIza).', true); return; }
+    GKEY = v || null; $('gkey').value = ''; refreshKeyUI();
+    toast(v ? 'تم حفظ مفتاح الصور في هذه الجلسة.' : 'لا مفتاح صور.');
+  });
+  $('btnClearGKey').addEventListener('click', function () { GKEY = null; refreshKeyUI(); toast('مُسح مفتاح الصور.'); });
+  $('btnEnterChat').addEventListener('click', function () {
+    if (!KEY) { toast('احفظ مفتاح OpenRouter أولا.', true); return; }
+    show('chat');
+    setNote('جاهز. اكتب فكرة تطبيقك في سطر أو سطرين.');
+  });
+  $('btnSettings').addEventListener('click', function () { show('key'); });
+
+  $('composer').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (S.busy) return;
+    var text = $('input').value.trim();
+    if (text.length < 3) { toast('اكتب طلبا أوضح.', true); return; }
+    $('input').value = '';
+    $('input').style.height = 'auto';
+    if (!S.code) startBuild(text);
+    else applyEdit(text);
+  });
+  $('input').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('composer').dispatchEvent(new Event('submit', { cancelable: true })); }
+  });
+  $('input').addEventListener('input', function () {
+    this.style.height = 'auto';
+    this.style.height = Math.min(120, this.scrollHeight) + 'px';
+  });
+  $('btnCloseModal').addEventListener('click', function () { $('modal').hidden = true; $('modalFrame').srcdoc = ''; });
+
+  /* خطافات للاختبار الآلي: نفس شيفرة الفحص ونفس بناء الحزمة */
   window.__testApp = testApp;
   window.__injectShim = injectShim;
+  window.__app = {
+    setKeys: function (k, g) { KEY = k || null; GKEY = g || null; refreshKeyUI(); },
+    state: function () { return { version: S.version, hasCode: !!S.code, pack: S.pack, busy: S.busy }; }
+  };
 })();
