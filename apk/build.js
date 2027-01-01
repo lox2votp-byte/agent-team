@@ -162,7 +162,7 @@
       return Promise.reject(new Error('التوقيع يحتاج فتح الصفحة عبر https'));
     }
     var name = String(opts.appName || 'تطبيقي').trim().slice(0, 40) || 'تطبيقي';
-    var pkg = slugPkg(name);
+    var pkg = slugPkg((opts.pack && opts.pack.packageHint) || name);
     var tpl = window.APK_TEMPLATE;
     var files = { 'index.html': new TextEncoder().encode(opts.html) };
     var icons = iconDensities(opts.pack);
