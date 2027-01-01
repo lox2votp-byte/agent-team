@@ -233,48 +233,81 @@
     }).catch(netGuard(prov, mdl));
   }
 
-  /* البث متاح مع OpenRouter فقط؛ الباقي يعيد الرد كاملا في دفعة واحدة */
-  function callProviderStream(prov, model, messages, maxTokens, onDelta, signal) {
-    if (prov !== 'openrouter') {
-      return callProvider(prov, model, messages, maxTokens, signal).then(function (res) {
-        if (onDelta) onDelta(res.content, res.content.length);
-        return res;
+  /* البث: OpenRouter وPollinations وGemini كلها تدعم SSE، والرد يُرسم مع وصول أول كلمة */
+  function ssePump(r, prov, model, onDelta, extract) {
+    var reader = r.body.getReader();
+    var dec = new TextDecoder();
+    var buf = '', content = '';
+    function pump() {
+      return reader.read().then(function (res) {
+        if (res.done) return { content: content, model: model, provider: prov };
+        buf += dec.decode(res.value, { stream: true });
+        var lines = buf.split('\n');
+        buf = lines.pop();
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i].trim();
+          if (!line || line.indexOf('data:') !== 0) continue;
+          var payload = line.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+          try {
+            var d = extract(JSON.parse(payload));
+            if (d) { content += d; if (onDelta) onDelta(d, content.length); }
+          } catch (e) {}
+        }
+        return pump();
       });
     }
-    var body = { model: model, messages: messages, max_tokens: maxTokens, temperature: 0.35, stream: true };
-    return fetch(ENDPOINT, { method: 'POST', headers: headersFor(CFG.openrouter), body: JSON.stringify(body), signal: signal })
-      .then(function (r) {
+    return pump();
+  }
+
+  function callProviderStream(prov, model, messages, maxTokens, onDelta, signal) {
+    if (prov === 'gemini') {
+      var gm = (model && model !== 'default') ? model : GEMINI_MODEL;
+      var url = GEMINI_BASE + gm + ':streamGenerateContent?alt=sse&key=' + encodeURIComponent(CFG.gemini);
+      return fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(geminiBody(messages, maxTokens, !/lite/i.test(gm))), signal: signal
+      }).then(function (r) {
         if (!r.ok) {
           return r.text().then(function (t) {
             var j = null; try { j = JSON.parse(t); } catch (e) {}
-            throw providerError(prov, model, r.status, (j && j.error && j.error.message) || t || ('HTTP ' + r.status));
+            throw providerError(prov, gm, r.status, (j && j.error && j.error.message) || t || ('HTTP ' + r.status));
           });
         }
-        var reader = r.body.getReader();
-        var dec = new TextDecoder();
-        var buf = '', content = '';
-        function pump() {
-          return reader.read().then(function (res) {
-            if (res.done) return { content: content, model: model, provider: prov };
-            buf += dec.decode(res.value, { stream: true });
-            var lines = buf.split('\n');
-            buf = lines.pop();
-            for (var i = 0; i < lines.length; i++) {
-              var line = lines[i].trim();
-              if (!line || line.indexOf('data:') !== 0) continue;
-              var payload = line.slice(5).trim();
-              if (payload === '[DONE]') continue;
-              try {
-                var j = JSON.parse(payload);
-                var d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
-                if (d) { content += d; if (onDelta) onDelta(d, content.length); }
-              } catch (e) {}
-            }
-            return pump();
-          });
-        }
-        return pump();
-      }).catch(netGuard(prov, model));
+        return ssePump(r, prov, gm, onDelta, function (j) {
+          var parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+          var d = '';
+          parts.forEach(function (p) { if (p.text) d += p.text; });
+          return d;
+        });
+      }).catch(netGuard(prov, gm));
+    }
+    var isOr = prov === 'openrouter';
+    var mdl = isOr ? model : POLL_MODEL;
+    var body = { model: mdl, messages: messages, max_tokens: maxTokens, temperature: 0.35, stream: true };
+    return fetch(isOr ? ENDPOINT : POLL_TEXT, {
+      method: 'POST', headers: headersFor(isOr ? CFG.openrouter : null), body: JSON.stringify(body), signal: signal
+    }).then(function (r) {
+      if (!r.ok) {
+        return r.text().then(function (t) {
+          var j = null; try { j = JSON.parse(t); } catch (e) {}
+          throw providerError(prov, mdl, r.status, (j && j.error && j.error.message) || t || ('HTTP ' + r.status));
+        });
+      }
+      var ct = r.headers.get('content-type') || '';
+      if (ct.indexOf('text/event-stream') < 0) {
+        return r.text().then(function (t) {
+          var j = null; try { j = JSON.parse(t); } catch (e) {}
+          var c = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+          if (typeof c !== 'string' || !c.trim()) throw providerError(prov, mdl, 502, 'empty response');
+          if (onDelta) onDelta(c, c.length);
+          return { content: c, model: mdl, provider: prov };
+        });
+      }
+      return ssePump(r, prov, mdl, onDelta, function (j) {
+        return (j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || '';
+      });
+    }).catch(netGuard(prov, mdl));
   }
 
   /* ---------------- سلسلة المحاولات: إعادة، ثم نموذج آخر، ثم مزوّد آخر ---------------- */
@@ -413,14 +446,53 @@
   /* ---------------- التعليمات ---------------- */
   function sysJamesBrief() {
     return [
-      'أنت «جيمس»، محلّل المنتجات في فريق من أربعة وكلاء ذكاء اصطناعي مهمتهم بناء تطبيق من فكرة المستخدم.',
-      'دورك الآن: تفهم فكرة المستخدم وتحوّلها إلى موجز منتج دقيق سيتلقاه «مايكل» كاتب الكود.',
-      'اكتب كل النصوص بالعربية الفصحى. كن عمليا: تطبيق صغير يعمل فعلا أفضل من تطبيق ضخم ناقص.',
-      'لا تقترح تسجيل دخول، ولا خادما، ولا دفعا، ولا أي خدمة خارجية؛ التطبيق يعمل بلا إنترنت.',
-      'أعد JSON فقط دون أي كلام خارجه، بهذا الشكل بالضبط:',
-      '{"appName":"اسم قصير للتطبيق","tagline":"جملة واحدة","purpose":"ماذا يفعل ولمن","screens":["شاشة 1","شاشة 2"],"features":["ميزة 1","ميزة 2","ميزة 3"],"data":"كيف تُحفظ البيانات","style":{"bg":"#0f172a","surface":"#1b2540","primary":"#5b7bff","text":"#ffffff","accent":"#22c55e"},"notes":"ملاحظة لمايكل"}',
-      'اجعل features بين 3 و6، وscreens بين 2 و4. الألوان يجب أن تكون متباينة وواضحة.'
+      'أنت «جيمس»، محلّل المنتجات في فريق من أربعة وكلاء مهمتهم بناء تطبيق من فكرة المستخدم.',
+      'مهمتك: تفهم فكرة المستخدم وتكتب موجزا قصيرا يتلقاه «مايكل» كاتب الكود.',
+      'اكتب بالعربية الفصحى. تطبيق صغير يعمل فعلا أفضل من تطبيق ضخم ناقص. لا تسجيل دخول، ولا خادم، ولا دفع، ولا خدمة خارجية.',
+      'أعد خمسة أسطر فقط، كل سطر «التسمية: القيمة»، بلا أي كلام قبلها أو بعدها، ولا قوائم ولا نجوم:',
+      'الاسم: اسم التطبيق، كلمتان أو ثلاث',
+      'الوصف: جملة واحدة قصيرة تصف ماذا يفعل',
+      'الشاشات: شاشتان أو ثلاث مفصولة بفاصلة',
+      'المزايا: ثلاث إلى خمس مزايا مفصولة بفاصلة، كل واحدة من كلمتين إلى أربع',
+      'الألوان: أربعة أكواد hex بالترتيب (الخلفية، السطح، الأساسي، الثانوي)',
+      'اجعل كل سطر قصيرا: هذا موجز لا مقال.'
     ].join('\n');
+  }
+
+  function parseBrief(text) {
+    var j = extractJson(text);
+    var out = { appName: '', tagline: '', purpose: '', screens: [], features: [], notes: '', style: {} };
+    if (j && (j.appName || j['الاسم'])) {
+      out.appName = String(j.appName || j['الاسم'] || '').trim();
+      out.tagline = String(j.tagline || j['الوصف'] || '').trim();
+      out.purpose = String(j.purpose || '').trim();
+      out.screens = Array.isArray(j.screens) ? j.screens : [];
+      out.features = Array.isArray(j.features) ? j.features : [];
+      out.notes = String(j.notes || '').trim();
+      if (j.style && j.style.primary) out.style = j.style;
+    } else {
+      String(text || '').split('\n').forEach(function (ln) {
+        var sline = ln.replace(/^\s*[-*•#]+\s*/, '').trim();
+        var m = /^([^:：]{2,14})\s*[:：]\s*(.+)$/.exec(sline);
+        if (!m) return;
+        var k = m[1].trim(), v = m[2].trim();
+        var list = function () { return v.split(/[،,·|]/).map(function (x) { return x.trim(); }).filter(Boolean); };
+        if (/^الاسم|اسم التطبيق/.test(k)) out.appName = v.replace(/[«»"]/g, '').slice(0, 40);
+        else if (/وصف|جملة/.test(k)) out.tagline = v.slice(0, 140);
+        else if (/لمن|الهدف|الفئة/.test(k)) out.purpose = v.slice(0, 160);
+        else if (/شاشات/.test(k)) out.screens = list().slice(0, 4);
+        else if (/مزايا|الميزات/.test(k)) out.features = list().slice(0, 6);
+        else if (/ألوان|الوان/.test(k)) {
+          var c = v.match(/#[0-9a-fA-F]{6}/g) || [];
+          if (c.length >= 4) out.style = { bg: c[0], surface: c[1], primary: c[2], text: '#ffffff', accent: c[3] };
+        } else if (/ملاحظة/.test(k)) out.notes = v.slice(0, 200);
+      });
+    }
+    if (!out.appName) return null;
+    if (!out.style || !out.style.primary) out.style = { bg: '#0f172a', surface: '#1b2540', primary: '#5b7bff', text: '#ffffff', accent: '#22c55e' };
+    if (!out.style.text) out.style.text = '#ffffff';
+    if (!out.features.length) out.features = ['واجهة بسيطة', 'حفظ تلقائي'];
+    return out;
   }
 
   function sysMichael() {
@@ -443,7 +515,8 @@
       '- الحركة: انتقالات 150-250ms ease فقط، بلا مبالغة.',
       '- RTL: text-align:right افتراضيا، واستخدم margin-inline/padding-inline لا left/right.',
       '',
-      'اجعل التطبيق مركزا: من 120 إلى 220 سطرا فقط، بلا تكرار ولا تعليقات، وبكل ما يجعله يبدو منتجا حقيقيا.',
+      'اجعل التطبيق مركزا: من 100 إلى 180 سطرا، بلا تكرار ولا تعليقات، وبكل ما يجعله يبدو منتجا حقيقيا.',
+      'لا تشرح ولا تعلّق ولا تكتب أي سطر نصي خارج كتلة الكود. الكود وحده.',
       'أعد الكود كاملا داخل كتلة ```html ... ``` فقط، دون أي شرح قبلها أو بعدها، مكتملا حتى </html>.'
     ].join('\n');
   }
@@ -480,7 +553,7 @@
     return [
       'أنت «جيمس» في فريق من أربعة وكلاء.',
       'بعد أن أنهى الفريق العمل، قدّم للمستخدم رسالة قصيرة بالعربية الفصحى: ماذا بُني، أهم ثلاث مزايا، وكيف يثبّت ملف APK على أندرويد (السماح بالتثبيت من مصدر غير معروف عند الحاجة).',
-      'لا تذكر أسماء الوكلاء ولا تفاصيل تقنية للنماذج. من 60 إلى 120 كلمة، بلا مقدمات.',
+      'لا تذكر أسماء الوكلاء ولا تفاصيل تقنية للنماذج. من 40 إلى 70 كلمة، بلا مقدمات.',
       'اكتب نصا عاديا بلا رموز تنسيق إطلاقا: لا نجوم ولا شرطات ولا عناوين ولا قوائم مرقمة. جمل متصلة في فقرتين قصيرتين.'
     ].join('\n');
   }
@@ -657,16 +730,23 @@
   /* ---------------- مراحل مفردة (تستخدمها الصفحة والاختبار) ---------------- */
   function stageBrief(key, idea, opts) {
     opts = opts || {};
-    return ask(key, [
+    var acc = '';
+    return askStream(key, [
       { role: 'system', content: sysJamesBrief() },
       { role: 'user', content: 'فكرة المستخدم:\n' + idea }
-    ], 1200, { signal: opts.signal, onTry: opts.onTry, validate: function (c) { return !!extractJson(c); } })
-      .then(function (res) {
-        var brief = extractJson(res.content);
-        if (!brief || !brief.appName) throw new Error('لم يصل موجز صالح من جيمس');
-        brief._model = res.model;
-        return brief;
-      });
+    ], 400, {
+      signal: opts.signal,
+      onTry: function (m) { acc = ''; if (opts.onTry) opts.onTry(m); },
+      onSwitch: opts.onSwitch,
+      onDelta: function (d, total) { acc += d; if (opts.onToken) opts.onToken(acc); },
+      validate: function (c) { return !!parseBrief(c); }
+    }).then(function (res) {
+      var brief = parseBrief(res.content);
+      if (!brief) throw new Error('لم يصل موجز صالح من جيمس');
+      brief._model = res.model;
+      brief._raw = res.content;
+      return brief;
+    });
   }
 
   function stageIntent(key, text, opts) {
@@ -823,11 +903,16 @@
 
   function stageFinal(key, brief, code, opts) {
     opts = opts || {};
-    return ask(key, [
+    var acc = '';
+    return askStream(key, [
       { role: 'system', content: sysJamesFinal() },
-      { role: 'user', content: 'الموجز:\n' + JSON.stringify(brief, null, 2) + '\n\nمقتطف من الكود النهائي:\n' + String(code).slice(0, 3000) }
-    ], 700, { signal: opts.signal, onTry: opts.onTry })
-      .then(function (res) { return res.content.trim(); });
+      { role: 'user', content: 'الموجز:\n' + JSON.stringify(brief, null, 2) + '\n\nمقتطف من الكود النهائي:\n' + String(code).slice(0, 2000) }
+    ], 300, {
+      signal: opts.signal,
+      onTry: function (m) { acc = ''; if (opts.onTry) opts.onTry(m); },
+      onSwitch: opts.onSwitch,
+      onDelta: function (d, total) { acc += d; if (opts.onToken) opts.onToken(acc); }
+    }).then(function (res) { return res.content.trim(); });
   }
 
   /* ---------------- التسلسل الكامل ---------------- */
@@ -855,13 +940,15 @@
     if (!opts.noEcho) onMessage({ agent: 'user', text: idea, kind: 'text' });
 
     status('james', 'work', 'يقرأ الفكرة ويصيغ الموجز');
-    return stageBrief(key, idea, { signal: signal, onTry: onTry, onSwitch: onSwitch }).then(function (brief) {
+    return stageBrief(key, idea, {
+      signal: signal, onTry: onTry, onSwitch: onSwitch,
+      onToken: function (acc) { if (opts.onToken) opts.onToken('james', acc, false); }
+    }).then(function (brief) {
       out.brief = brief;
       status('james', 'done', 'الموجز جاهز');
-      say('james', 'فهمت الفكرة. التطبيق: «' + brief.appName + '» — ' + (brief.tagline || '') +
-        '\nلمن: ' + (brief.purpose || '') +
-        '\nالشاشات: ' + (brief.screens || []).join('، ') +
-        '\nالمزايا: ' + (brief.features || []).join('، '), 'text');
+      if (opts.onToken) opts.onToken('james', brief._raw || '', true);
+      else say('james', 'فهمت الفكرة: «' + brief.appName + '» — ' + (brief.tagline || '') +
+        '\n' + (brief.features || []).slice(0, 4).join('، '), 'text');
       if (opts.onBrief) opts.onBrief(brief);
 
       status('michael', 'work', 'يكتب كود التطبيق');
@@ -869,7 +956,7 @@
     }).then(function (m) {
       out.code = m.code;
       status('michael', 'done', 'الكود جاهز (' + Math.round(m.code.length / 1024) + ' كيلوبايت)');
-      say('michael', 'كتبت التطبيق كاملا في ملف واحد. الكود الكامل في الطي أدناه.', 'code');
+      say('michael', 'التطبيق جاهز (' + Math.round(m.code.length / 1024) + ' كيلوبايت). الكود في الطي أدناه.', 'code');
 
       status('emma', 'work', 'تشغّل التطبيق وتلتقي الأخطاء');
       return testFn(out.code, out.brief).then(function (test) {
@@ -910,18 +997,38 @@
       say('olivia', 'التطبيق سيظهر باسم «' + pack.appName + '» مع أيقونة ' + pack.symbol + ' بتدرّج ' + pack.colors.from + ' ← ' + pack.colors.to + '. جمّعت الملف وهو جاهز للتوقيع.', 'text');
 
       status('james', 'work', 'يكتب رسالة التسليم');
-      return stageFinal(key, out.brief, out.code, { signal: signal, onTry: onTry, onSwitch: onSwitch });
+      return stageFinal(key, out.brief, out.code, {
+        signal: signal, onTry: onTry, onSwitch: onSwitch,
+        onToken: function (acc) { if (opts.onToken) opts.onToken('james', acc, false); }
+      });
     }).then(function (finalText) {
       out.finalText = finalText;
       status('james', 'done', 'التسليم جاهز');
-      say('james', finalText, 'text');
+      if (opts.onToken) opts.onToken('james', finalText, true);
+      else say('james', finalText, 'text');
       out.modelsUsed = used.filter(function (v, i, a) { return a.indexOf(v) === i; });
       return out;
     });
   }
 
+  function validateGoogleKey(key) {
+    if (!key) return Promise.resolve({ ok: false, message: 'لا يوجد مفتاح.' });
+    return fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key))
+      .then(function (r) {
+        return r.text().then(function (t) {
+          var j = null; try { j = JSON.parse(t); } catch (e) {}
+          if (r.status === 200) return { ok: true, count: ((j && j.models) || []).length };
+          if (r.status === 400 || r.status === 403) return { ok: false, message: 'مفتاح Google غير صالح. انسخه كاملا من aistudio.google.com/apikey ثم أعده.' };
+          return { ok: false, message: 'تعذّر التحقق من مفتاح Google الآن. تحقق من الإنترنت ثم أعد المحاولة.' };
+        });
+      })
+      .catch(function () { return { ok: false, message: 'تعذّر الاتصال بـ Google. تحقق من الإنترنت ثم أعد المحاولة.' }; });
+  }
+
   return {
     runPipeline: runPipeline,
+    validateGoogleKey: validateGoogleKey,
+    parseBrief: parseBrief,
     setKeys: setKeys,
     fetchFreeModels: fetchFreeModels,
     preferredModel: preferredModel,
