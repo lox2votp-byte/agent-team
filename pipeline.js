@@ -78,10 +78,11 @@
     opts = opts || {};
     var models = opts.models || MODELS;
     var lastErr = null;
+    var fails = [];
     var i = 0;
     function next() {
       if (i >= models.length) {
-        return Promise.reject(new Error('تعذر الحصول على رد من النماذج المجانية' + (lastErr ? ' (' + lastErr.message + ')' : '')));
+        return Promise.reject(new Error('تعذر الحصول على رد من النماذج المجانية: ' + fails.slice(0, 3).map(function (f) { return f; }).join(' | ')));
       }
       var model = models[i++];
       if (opts.onTry) opts.onTry(model);
@@ -94,7 +95,8 @@
       }).catch(function (e) {
         if (e && e.name === 'AbortError') throw e;
         lastErr = e;
-        return sleep(600).then(next);
+        fails.push(model.split('/')[0] + ':' + (e && e.message ? e.message.slice(0, 90) : 'خطأ'));
+        return sleep(700).then(next);
       });
     }
     return next();
