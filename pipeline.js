@@ -70,8 +70,11 @@
       var free = list.filter(function (m) {
         var p = m.pricing || {};
         var zero = function (v) { return v === '0' || v === '0.0' || v === '0.00' || Number(v) === 0; };
-        var outs = (m.architecture && m.architecture.output_modalities) || ['text'];
-        return zero(p.prompt) && zero(p.completion) && outs.indexOf('text') >= 0;
+        var arch = m.architecture || {};
+        var outs = arch.output_modalities || ['text'];
+        var ins = arch.input_modalities || ['text'];
+        var textOnly = outs.length === 1 && outs[0] === 'text' && ins.indexOf('text') >= 0;
+        return zero(p.prompt) && zero(p.completion) && textOnly;
       }).map(function (m) {
         return { id: m.id, name: (m.name || m.id), ctx: m.context_length || 0 };
       });
@@ -88,35 +91,34 @@
     return list.length ? list[0].id : null;
   }
 
-  /* فحص حقيقي للمفتاح والنموذج: نداء صغير واحد */
+  /* فحص المفتاح بلا استهلاك حصة: GET /api/v1/key (200 صالح، 401 غير صالح) */
   function validateKey(key, model) {
     if (!key) return Promise.resolve({ ok: false, kind: 'nokey', message: 'لا يوجد مفتاح.' });
     var t0 = Date.now();
-    return fetch(ENDPOINT, {
-      method: 'POST',
-      headers: headersFor(key),
-      body: JSON.stringify({ model: model, messages: [{ role: 'user', content: 'قل: تم' }], max_tokens: 16 })
+    return fetch('https://openrouter.ai/api/v1/key', {
+      method: 'GET',
+      headers: { 'Authorization': 'Bearer ' + key }
     }).then(function (r) {
       return r.text().then(function (t) {
         var j = null; try { j = JSON.parse(t); } catch (e) {}
-        if (r.ok) {
-          var c = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-          if (typeof c === 'string') return { ok: true, ms: Date.now() - t0, model: model };
-          return { ok: false, kind: 'model', message: 'النموذج لم يرجع ردا. جرّب نموذجا آخر.' };
+        if (r.status === 200) {
+          var d = (j && j.data) || {};
+          var remaining = (d.limit_remaining === null || d.limit_remaining === undefined) ? null : d.limit_remaining;
+          return {
+            ok: true, ms: Date.now() - t0, model: model,
+            free: !!d.is_free_tier,
+            usage: d.usage,
+            remaining: remaining,
+            limit: d.limit
+          };
         }
-        var msg = (j && j.error && j.error.message) || ('HTTP ' + r.status);
-        if (r.status === 401) return { ok: false, kind: 'key', message: 'المفتاح غير صالح أو محذوف. تأكد من نسخه كاملا من openrouter.ai/keys.' };
-        if (r.status === 402) return { ok: false, kind: 'credit', message: 'لا يوجد رصيد في هذا المفتاح لهذا النموذج.' };
+        if (r.status === 401 || r.status === 403) {
+          return { ok: false, kind: 'key', message: 'المفتاح غير صالح أو محذوف. تأكد من نسخه كاملا من openrouter.ai/keys.' };
+        }
         if (r.status === 429) {
-          var daily = /free-models-per-day|free_daily/i.test(msg) || /per-day/i.test(msg);
-          return { ok: false, kind: 'rate', message: daily
-            ? 'انتهت حصة النماذج المجانية اليومية لهذا المفتاح (50 طلبا في اليوم). تعود بعد منتصف الليل UTC، أو أضف رصيدا، أو ادخل بدون مفتاح.'
-            : 'الطلبات كثيرة الآن على هذا النموذج. انتظر دقيقة أو اختر نموذجا آخر.' };
+          return { ok: false, kind: 'rate', message: 'OpenRouter يحدّ الطلبات الآن. انتظر قليلا ثم أعد المحاولة.' };
         }
-        if (r.status === 404 || /not a valid model|No endpoints found|model.*not found/i.test(msg)) {
-          return { ok: false, kind: 'model', message: 'النموذج غير متاح حاليا. اختر نموذجا آخر من القائمة.' };
-        }
-        return { ok: false, kind: 'other', message: msg.slice(0, 160) };
+        return { ok: false, kind: 'other', message: ((j && j.error && j.error.message) || ('HTTP ' + r.status)).slice(0, 160) };
       });
     }).catch(function (e) {
       return { ok: false, kind: 'net', message: 'تعذّر الوصول إلى OpenRouter: ' + (e && e.message ? e.message : 'خطأ شبكة') };
