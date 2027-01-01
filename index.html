@@ -31,7 +31,7 @@
     <p class="sub">الطريق الأسرع: بلا مفتاح. الفريق يعمل فورا عبر نماذج مجانية بلا حساب ولا تسجيل. وإن كان لديك مفتاح OpenRouter فالجودة أعلى وبلا الحد اليومي.</p>
 
     <button class="go big" id="btnNoKey" type="button">ابدأ بدون مفتاح</button>
-    <p class="hint center">بدون مفتاح: حتى 30 رسالة في اليوم لكل شبكة، أي نحو 6 تطبيقات، ونموذج واحد فقط.</p>
+    <p class="hint center" id="keylessHint">بدون مفتاح: حتى 30 رسالة في اليوم لكل شبكة، أي نحو 6 تطبيقات، ونموذج واحد فقط. وإن حفظت مفتاح Google على جهازك يعمل تلقائيا بدلا منه.</p>
 
     <details class="opt" id="orOpt">
       <summary>أو استخدم مفتاح OpenRouter (اختياري، جودة أعلى)</summary>
@@ -52,12 +52,13 @@
     </details>
 
     <details class="opt" id="imgOpt">
-      <summary>مفتاح Google AI Studio (اختياري: نص بديل، أو صور بجودة أعلى)</summary>
-      <p class="sub small">صور التطبيقات تُولَّد مجانا بلا مفتاح عبر Pollinations. أضف مفتاح Google إن أردت نصا يعمل عندما تنتهي حصة OpenRouter، أو صورا بجودة أعلى؛ يُستخدم لهذين الغرضين فقط.</p>
+      <summary>مفتاح Google AI Studio — يُحفظ على جهازك فقط (اختياري)</summary>
+      <p class="sub small">إن حفظت مفتاح Google هنا، يعمل الوضع بلا مفتاح به تلقائيا بدل النموذج المجاني المشترك. يُحفظ في متصفح هذا الجهاز وحده، ولا يدخل في الصفحة ولا يُرسل إلى أي جهة غير Google.</p>
       <label class="fld" for="gkey">مفتاح Google AI Studio</label>
       <input type="password" id="gkey" autocomplete="off" spellcheck="false" placeholder="AIza...">
-      <div class="row"><button class="ghost" id="btnSaveGKey" type="button">حفظ المفتاح الاختياري</button><button class="ghost" id="btnClearGKey" type="button">مسح</button></div>
-      <div class="keystate" id="gkeyState" hidden><i></i><span>مفتاح Google محفوظ في هذه الجلسة</span></div>
+      <div class="row"><button class="ghost" id="btnSaveGKey" type="button">احفظ على هذا الجهاز</button><button class="ghost" id="btnClearGKey" type="button">مسح من الجهاز</button></div>
+      <div class="keystate" id="gkeyState" hidden><i></i><span>مفتاح Google محفوظ على هذا الجهاز</span></div>
+      <p class="hint">مفتاحك يبقى في هذا المتصفح فقط. لا يوجد أي مفتاح في كود الصفحة المنشورة ولا في المستودع ولا في الرابط.</p>
     </details>
   </div>
 </section>
