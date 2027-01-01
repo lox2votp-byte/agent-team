@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  window.__build = 'b7';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
+  window.__build = 'b8';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
   var KEY = null;          /* ذاكرة الجلسة فقط */
   var GKEY = null;
   var LS_GKEY = 'agent-team.google-key';
@@ -518,7 +518,7 @@
 
   function setModelChip() {
     var c = $('chipKey');
-    if (MODEL) {
+    if (KEY && MODEL) {
       c.textContent = shortModel(MODEL) + (REMAINING !== null ? ' · ' + REMAINING : '');
       c.className = 'chip model';
       c.title = MODEL;
