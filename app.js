@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  window.__build = 'b12';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
+  window.__build = 'b13';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
   var KEY = null;          /* ذاكرة الجلسة فقط */
   var GKEY = null;
   var LS_GKEY = 'agent-team.google-key';
@@ -106,20 +106,17 @@
       return !/^\s*(الألوان|الوان)\s*[:：]/.test(l) && !/^\s*ملاحظة\s*[:：]/.test(l);
     }).join('\n');
   }
-  /* أثناء البث قد يصل السطر الأخير ناقصا: تسمية بلا قيمة أو قائمة تنتهي بفاصلة.
-     لا نعرض سطرا نصف مكتوب؛ يظهر كاملا مع الكلمة التالية. */
+  /* تحليل جيمس خمسة أسطر مصنّفة. أثناء البث قد يصل السطر الأخير نصف مكتوب،
+     فلا نعرضه حتى يكتمل: تظهر الأسطر المكتملة فقط. أما فقرة جيمس العادية فتظهر كلماتها كما تصل. */
   function trimPartialTail(t) {
-    var lines = String(t || '').split('\n');
-    while (lines.length) {
-      var last = lines[lines.length - 1].trim();
-      var m = /^([^:：]{2,14})\s*[:：]\s*(.*)$/.exec(last);
-      var emptyValue = m && !/[^\s|،,·\-–—.]/.test(m[2]);
-      var openList = /[|،,·]\s*$/.test(last);
-      if (last === '' || emptyValue || openList) { lines.pop(); continue; }
-      break;
-    }
-    return lines.join('\n');
+    var s = String(t || '');
+    var labeled = /(^|\n)[^\n:：]{2,14}\s*[:：]/.test(s);
+    if (!labeled) return s;
+    var lines = s.split('\n');
+    if (!/\n$/.test(s)) lines.pop();
+    return lines.join('\n').replace(/\n+$/, '');
   }
+
   function livePaint(agent, text) {
     text = trimPartialTail(stripNoise(text));
     if (!live[agent]) {
