@@ -66,6 +66,15 @@
     var bub = document.createElement('div');
     bub.className = 'bubble';
     bub.textContent = m.text;
+    if (m.kind === 'note') { bub.className = 'bubble note'; }
+    if (m.detail) {
+      var dRaw = document.createElement('details');
+      dRaw.className = 'raw';
+      var sRaw = document.createElement('summary'); sRaw.textContent = 'تفاصيل تقنية من المزوّد';
+      var pRaw = document.createElement('pre'); pRaw.textContent = String(m.detail);
+      dRaw.appendChild(sRaw); dRaw.appendChild(pRaw);
+      bub.appendChild(dRaw);
+    }
     if (m.kind === 'code' && m.code) {
       var det = document.createElement('details');
       var sum = document.createElement('summary'); sum.textContent = 'إظهار الكود الكامل';
@@ -295,12 +304,45 @@
     });
   }
 
+  /* ---------------- الحكم على الرسالة قبل البناء ---------------- */
+  function switchNote(s) {
+    addMsg({ agent: 'james', text: 'المسار الأساسي لم يستجب الآن، فتحوّل الفريق تلقائيا إلى ' + s.label + ' — البناء مستمر.', kind: 'note' });
+  }
+
+  function submitIdea(text) {
+    S.busy = true; setBusy(true);
+    addMsg({ agent: 'user', text: text });
+    setNote('جيمس يقرأ رسالتك…');
+    addTyping('james');
+    typingText('james', 'يقرأ رسالتك…');
+    var switched = false;
+    Pipeline.stageIntent(KEY, text, {
+      onSwitch: function (s) {
+        if (switched) return; switched = true;
+        clearTyping('james'); switchNote(s);
+      }
+    }).then(function (g) {
+      clearTyping('james');
+      if (g.kind === 'chat') {
+        addMsg({ agent: 'james', text: g.reply });
+        setNote('اكتب فكرة التطبيق: «تطبيق ملاحظات مع بحث»، «حاسبة بسيطة»، «قائمة مشتريات»…');
+        S.busy = false; setBusy(false);
+        window.__runState = 'chat';
+        return;
+      }
+      startBuild(g.idea || text);
+    }).catch(function (e) {
+      clearTyping('james');
+      startBuild(text);
+    });
+  }
+
   /* ---------------- البناء الأول ---------------- */
   function startBuild(idea) {
     S.busy = true; setBusy(true);
     setNote('الفريق يعمل الآن… اترك الصفحة مفتوحة.');
     Pipeline.runPipeline({
-      idea: idea, key: KEY,
+      idea: idea, key: KEY, noEcho: true,
       onStatus: function (agent, st) {
         if (st === 'work') addTyping(agent); else clearTyping(agent);
       },
@@ -311,6 +353,7 @@
       },
       onBrief: function (b) { S.brief = b; },
       onCodeDelta: function (d, total) { typingText('michael', 'يكتب الكود… ' + (total / 1024).toFixed(1) + ' ك.ب'); },
+      onSwitch: function (s) { switchNote(s); },
       testFn: testApp
     }).then(function (out) {
       S.brief = out.brief; S.code = out.code; S.pack = out.pack; S.version = 1;
@@ -324,7 +367,7 @@
       window.__runState = 'done';
     }).catch(function (e) {
       clearAllTyping();
-      addMsg({ agent: 'james', text: 'تعذّر إكمال البناء: ' + (e && e.message ? e.message : 'خطأ') + (e && e.hint ? '\n' + e.hint : '\nجرّب مرة أخرى أو غيّر صياغة الفكرة.') });
+      addMsg({ agent: 'james', text: (e && e.message ? e.message : 'تعذّر إكمال البناء.') + (e && e.hint ? '\n' + e.hint : '\nاضغط «إعادة» أو غيّر صياغة الفكرة.'), detail: e && e.detail });
       setBusy(false); window.__runState = 'error';
     });
   }
@@ -360,7 +403,7 @@
     pre.then(function (img) {
       if (img.note) addMsg({ agent: 'olivia', text: img.note });
       addTyping('michael');
-      return Pipeline.stageEdit(KEY, S.brief, S.code, instruction, { imgDataUrl: img.imgDataUrl }).then(function (r) {
+      return Pipeline.stageEdit(KEY, S.brief, S.code, instruction, { imgDataUrl: img.imgDataUrl, onSwitch: function (s) { switchNote(s); } }).then(function (r) {
         clearTyping('michael');
         S.code = r.code;
         addMsg({ agent: 'michael', text: 'طبّقت التعديل: ' + instruction + '\nالملف الجديد ' + Math.round(r.code.length / 1024) + ' كيلوبايت.', code: r.code });
@@ -401,7 +444,7 @@
       }, 500);
     }).catch(function (e) {
       clearAllTyping();
-      addMsg({ agent: 'michael', text: 'تعذّر تطبيق التعديل: ' + (e && e.message ? e.message : 'خطأ') + (e && e.hint ? '\n' + e.hint : '') });
+      addMsg({ agent: 'michael', text: (e && e.message ? e.message : 'تعذّر تطبيق التعديل.') + (e && e.hint ? '\n' + e.hint : ''), detail: e && e.detail });
       setBusy(false); window.__runState = 'error';
     });
   }
@@ -465,7 +508,7 @@
       $('modelInfo').textContent = list.length + ' نموذجا مجانيا متاحا الآن. النموذج المختار يُستخدم لكل الوكلاء.';
       return list;
     }).catch(function (e) {
-      $('modelInfo').textContent = 'تعذّر تحميل قائمة النماذج: ' + (e && e.message ? e.message : 'خطأ شبكة');
+      $('modelInfo').textContent = 'تعذّر تحميل قائمة النماذج من OpenRouter. تحقق من الإنترنت ثم أعد المحاولة.';
       return [];
     });
   }
@@ -574,7 +617,7 @@
     if (text.length < 3) { toast('اكتب طلبا أوضح.', true); return; }
     $('input').value = '';
     $('input').style.height = 'auto';
-    if (!S.code) startBuild(text);
+    if (!S.code) submitIdea(text);
     else applyEdit(text);
   });
   $('input').addEventListener('keydown', function (e) {
