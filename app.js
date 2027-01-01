@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  window.__build = 'b4';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
+  window.__build = 'b6';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
   var KEY = null;          /* ذاكرة الجلسة فقط */
   var GKEY = null;
   var LS_GKEY = 'agent-team.google-key';
