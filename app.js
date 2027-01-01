@@ -16,6 +16,7 @@
   var MODELS = [];          /* قائمة النماذج المجانية الحية */
   var MODEL = null;         /* النموذج المختار لهذه الجلسة */
   var VALIDATED = false;
+  var REMAINING = null;
   var typings = {};
 
   /* ---------------- الشاشات ---------------- */
@@ -429,7 +430,7 @@
   function setModelChip() {
     var c = $('chipKey');
     if (MODEL) {
-      c.textContent = shortModel(MODEL);
+      c.textContent = shortModel(MODEL) + (REMAINING !== null ? ' · ' + REMAINING : '');
       c.className = 'chip model';
       c.title = MODEL;
     } else if (KEY) {
@@ -483,9 +484,11 @@
         $('btnEnterChat').disabled = false;
         if (res.ok) {
           VALIDATED = true;
-          $('modelInfo').textContent = 'تم التحقق: ' + shortModel(MODEL) + ' يعمل (رد في ' + Math.round((res.ms || 0) / 100) / 10 + ' ثانية).';
+          REMAINING = (res.remaining === null || res.remaining === undefined) ? null : res.remaining;
+          var extra = REMAINING !== null ? (' · المتبقي في المفتاح: ' + REMAINING) : '';
+          $('modelInfo').textContent = 'تم التحقق من المفتاح (' + Math.round((res.ms || 0) / 100) / 10 + ' ثانية، بلا استهلاك حصة). النموذج: ' + shortModel(MODEL) + extra;
           $('keyState').hidden = false;
-          showKeyErr('');
+          showKeyErr(REMAINING === 0 ? 'رصيد هذا المفتاح صفر: يمكنك البناء بالنماذج المجانية حتى تنتهي حصتها اليومية، أو الدخول بدون مفتاح في أي وقت.' : '');
           setModelChip();
           return true;
         }
