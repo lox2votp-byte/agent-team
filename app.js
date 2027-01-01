@@ -302,7 +302,7 @@
     $('result').hidden = false;
     $('appName').textContent = out.pack.appName;
     $('appTag').textContent = out.pack.tagline || out.brief.tagline || '';
-    var pkg = ApkBuild.slugPkg(out.pack.appName);
+    var pkg = ApkBuild.slugPkg(out.pack.packageHint || out.pack.appName);
     $('appPkg').textContent = pkg;
 
     /* الأيقونة الكبيرة */
