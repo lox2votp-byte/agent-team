@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>فريق التطبيقات — أربعة وكلاء يبنون تطبيقك من فكرة</title>
+<meta name="description" content="فكرة واحدة، وأربعة وكلاء ذكاء اصطناعي: جيمس يحلّل، مايكل يكتب الكود، إيما تختبر وتصلح، وأوليفيا تجمّع التطبيق. تحصل على معاينة حية وملف APK جاهز للتثبيت.">
+<meta name="theme-color" content="#0a0f1f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236d8bff'/%3E%3Ccircle cx='22' cy='26' r='6' fill='%23fff'/%3E%3Ccircle cx='42' cy='26' r='6' fill='%23fff'/%3E%3Cpath d='M18 44c6-8 22-8 28 0' stroke='%23fff' stroke-width='5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand"><span class="mark">◆</span> فريق التطبيقات</div>
+  <button class="keybtn" id="keyBtn" type="button">مفتاح OpenRouter</button>
+</header>
+
+<div class="wrap">
+
+  <section class="hero">
+    <h1>فكرة واحدة… وفريق من أربعة وكلاء يبنيها</h1>
+    <p>جيمس يفهم فكرتك ويحوّلها إلى موجز، مايكل يكتب كود التطبيق، إيما تشغّله وتلتقط الأخطاء وتصلحها، وأوليفيا تختار الاسم والأيقونة وتجمّع الملف. النتيجة: تطبيق يعمل، معاينة على هاتفك، وملف APK جاهز للتثبيت.</p>
+  </section>
+
+  <section class="team" id="team"></section>
+
+  <section class="panel" id="keyPanel" hidden>
+    <h2>مفتاح OpenRouter</h2>
+    <p class="sub">هذا الموقع لا يملك مفتاحا ولا خادما. المفتاح يبقى في ذاكرة هذه الصفحة وحدها، ولا يُحفظ ولا يُرسل إلى أي مكان غير OpenRouter، ويُمسح عند إعادة تحميل الصفحة.</p>
+    <label class="fld" for="key">المفتاح (يبدأ بـ sk-or-)</label>
+    <input type="password" id="key" autocomplete="off" spellcheck="false" placeholder="sk-or-v1-...">
+    <div class="row">
+      <button class="go" id="keySave" type="button">استخدم هذا المفتاح</button>
+      <button class="ghost" id="keyClear" type="button">مسح المفتاح</button>
+    </div>
+    <p class="hint">لا تملك مفتاحا؟ أنشئ واحدا مجانا من <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>. الفريق يستخدم نماذج مجانية فقط (:free)، فالمفتاح المجاني يكفي.</p>
+  </section>
+
+  <section class="panel">
+    <h2>فكرة التطبيق</h2>
+    <label class="fld" for="idea">اكتب فكرتك في سطر أو سطرين، وحدّد لمن التطبيق وماذا يفعل.</label>
+    <textarea id="idea" rows="3" placeholder="مثال: تطبيق لتسجيل المصاريف اليومية، يضيف المستخدم المبلغ والصنف ويظهر مجموع الشهر ورسم بسيط."></textarea>
+    <div class="row">
+      <button class="go" id="start" type="button">ابدأ البناء</button>
+      <button class="ghost" id="stop" type="button" hidden>إيقاف</button>
+    </div>
+    <p class="hint" id="startHint">يستغرق البناء من دقيقة إلى ثلاث حسب سرعة النماذج المجانية. اترك الصفحة مفتوحة أثناء العمل.</p>
+  </section>
+
+  <section class="panel" id="run" hidden>
+    <h2>سير العمل</h2>
+    <div class="steps" id="steps"></div>
+    <div class="transcript" id="transcript"></div>
+  </section>
+
+  <section class="panel" id="result" hidden>
+    <h2>التطبيق جاهز</h2>
+    <div class="result-grid">
+      <div class="phone"><iframe id="preview" title="معاينة التطبيق" sandbox="allow-scripts allow-forms allow-popups allow-modals"></iframe></div>
+      <div class="side">
+        <div class="iconprev">
+          <canvas id="iconBig" width="256" height="256"></canvas>
+          <div><h3 id="appName">—</h3><small id="appPkg">—</small></div>
+        </div>
+        <p class="tag" id="appTag">—</p>
+        <a class="dl" id="apkLink" aria-disabled="true" href="#">تنزيل APK<small id="apkSize"></small></a>
+        <a class="dl2" id="htmlLink" href="#" download>تنزيل كود التطبيق (HTML)</a>
+        <div class="prog" id="apkProg" hidden><i></i></div>
+        <p class="notes" id="apkNote">جاري تجهيز ملف APK…</p>
+        <p class="notes"><b>للتثبيت:</b> افتح الملف على أندرويد، وإذا سألك النظام اسمح بالتثبيت من هذا المصدر. الملف موقّع بمخطط v2، ويعمل على أندرويد 7 وما بعده.</p>
+      </div>
+    </div>
+    <div class="notes" id="emmaNotes"></div>
+  </section>
+
+  <footer>
+    <div>فريق التطبيقات <span class="sep">·</span> يعمل بالكامل داخل متصفحك <span class="sep">·</span> النماذج المجانية من OpenRouter <span class="sep">·</span> التوقيع والبناء محليان</div>
+    <div>لا يُرسل كود تطبيقك ولا مفتاحك إلى أي جهة غير OpenRouter.</div>
+  </footer>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="vendor/fflate.js"></script>
+<script src="apk/apkforge-core.js"></script>
+<script src="apk/template.js"></script>
+<script src="apk/build.js"></script>
+<script src="pipeline.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
