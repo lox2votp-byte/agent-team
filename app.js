@@ -448,7 +448,16 @@
   window.__injectShim = injectShim;
   window.__app = {
     setKeys: function (k, g) { KEY = k || null; GKEY = g || null; refreshKeyUI(); },
-    seed: function (o) { S.brief = o.brief; S.code = o.code; S.pack = o.pack; S.version = o.version || 1; show('chat'); },
+    seed: function (o) {
+      S.brief = o.brief; S.code = o.code; S.pack = o.pack; S.version = o.version || 1; show('chat');
+      addMsg({ agent: 'user', text: o.idea || '' });
+      addMsg({ agent: 'james', text: 'فهمت الفكرة. التطبيق: «' + o.brief.appName + '» — ' + (o.brief.tagline || '') + '\nالمزايا: ' + (o.brief.features || []).join('، ') });
+      addMsg({ agent: 'michael', text: 'كتبت التطبيق كاملا في ملف واحد (' + Math.round(o.code.length / 1024) + ' كيلوبايت).', code: o.code });
+      if (o.test) addMsg({ agent: 'emma', text: 'شغّلت التطبيق في إطار اختبار حقيقي.\n' + Pipeline.reportText(o.test).text });
+      addCard(o.pack, o.code, S.version, o.pack.tagline || '');
+      setNote('يمكنك الآن طلب تعديل: «احذف الشريط العلوي»، «غيّر الألوان»…');
+      window.__runState = 'done';
+    },
     state: function () { return { version: S.version, hasCode: !!S.code, pack: S.pack, busy: S.busy }; }
   };
 })();
