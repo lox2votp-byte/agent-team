@@ -543,7 +543,7 @@
   $('btnClearKey').addEventListener('click', function () { KEY = null; refreshKeyUI(); toast('مُسح المفتاح من الذاكرة.'); });
   $('btnSaveGKey').addEventListener('click', function () {
     var v = $('gkey').value.trim();
-    if (v && !/^AIza[A-Za-z0-9_\-]{20,}$/.test(v)) { toast('هذا لا يبدو مفتاح Google AI Studio (يبدأ بـ AIza).', true); return; }
+    if (v && !/^[A-Za-z0-9._\-]{20,}$/.test(v)) { toast('هذا لا يبدو مفتاح Google AI Studio صالحا.', true); return; }
     GKEY = v || null;
     try { if (v) localStorage.setItem(LS_GKEY, v); else localStorage.removeItem(LS_GKEY); } catch (e) {}
     $('gkey').value = ''; refreshKeyUI();
