@@ -355,7 +355,7 @@
     return ask(key, [
       { role: 'system', content: sysMichael() },
       { role: 'user', content: 'فكرة المستخدم:\n' + idea + '\n\nموجز جيمس:\n' + JSON.stringify(brief, null, 2) + '\n\nاكتب التطبيق كاملا الآن.' }
-    ], 6000, { signal: opts.signal, onTry: opts.onTry, validate: function (c) { return looksComplete(extractHtml(c)); } })
+    ], 9000, { signal: opts.signal, onTry: opts.onTry, validate: function (c) { return looksComplete(extractHtml(c)); } })
       .then(function (res) {
         var code = extractHtml(res.content);
         if (!looksComplete(code)) throw new Error('كود مايكل غير مكتمل');
