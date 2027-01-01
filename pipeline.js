@@ -1018,7 +1018,7 @@
         return r.text().then(function (t) {
           var j = null; try { j = JSON.parse(t); } catch (e) {}
           if (r.status === 200) return { ok: true, count: ((j && j.models) || []).length };
-          if (r.status === 400 || r.status === 403) return { ok: false, message: 'مفتاح Google غير صالح. انسخه كاملا من aistudio.google.com/apikey ثم أعده.' };
+          if (r.status === 400 || r.status === 401 || r.status === 403) return { ok: false, message: 'مفتاح Google غير صالح. انسخه كاملا من aistudio.google.com/apikey ثم أعده.' };
           return { ok: false, message: 'تعذّر التحقق من مفتاح Google الآن. تحقق من الإنترنت ثم أعد المحاولة.' };
         });
       })
