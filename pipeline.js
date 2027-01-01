@@ -41,11 +41,11 @@
     if (st === 401 || st === 403) return 'المفتاح غير صالح أو منتهي. احفظ مفتاحا صالحا من الإعدادات ثم أعد المحاولة.';
     if (/free-models-per-day|free_daily|free model requests per day/i.test(m)) return 'انتهت حصة النماذج المجانية اليومية لهذا المفتاح كله (50 طلبا)، وكل النماذج المجانية تشترك فيها، فتغيير النموذج لن يفيد. تعود الحصة بعد منتصف الليل بتوقيت UTC.';
     if (keyless && (st === 402 || /FREE_LIMIT|free limit|quota|exceeded|RESOURCE_EXHAUSTED/i.test(m))) return 'انتهت الحصة المجانية لهذه الشبكة اليوم. احفظ مفتاح Google أو مفتاح OpenRouter من الإعدادات للمتابعة الآن.';
-    if (st === 429 || /RESOURCE_EXHAUSTED|rate.?limit/i.test(m)) return 'الخدمة ترفض الطلبات لكثرة الاستخدام الآن. انتظر نصف دقيقة ثم اضغط «إعادة».';
-    if (st === 500 || st === 502 || st === 503 || st === 504 || /high demand|overload|unavailable|try again later|internal error/i.test(m)) return 'خوادم النموذج مشغولة الآن. اضغط «إعادة» بعد قليل، أو اختر نموذجا آخر من الإعدادات.';
+    if (st === 429 || /RESOURCE_EXHAUSTED|rate.?limit/i.test(m)) return 'الخدمة ترفض الطلبات لكثرة الاستخدام الآن. اضغط «إعادة» بعد نصف دقيقة.';
+    if (st === 500 || st === 502 || st === 503 || st === 504 || /high demand|overload|unavailable|try again later|internal error/i.test(m)) return 'خوادم النموذج مشغولة الآن. اضغط «إعادة» بعد نصف دقيقة.';
     if (st === 404) return 'هذا النموذج غير متاح لهذا الحساب. اختر نموذجا آخر من الإعدادات.';
     if (st === 0 || /failed to fetch|networkerror|network error|load failed|fetch failed/i.test(m)) return 'تعذّر الاتصال بالشبكة. تأكد من الإنترنت ثم أعد المحاولة.';
-    return 'تعذّر إكمال الطلب. اضغط «إعادة»، وإن تكرّر فاختر نموذجا آخر من الإعدادات.';
+    return 'تعذّر إكمال الطلب الآن. اضغط «إعادة» بعد قليل.';
   }
   function friendlyError(status, msg, keyless) { return arabicError(status, msg, { keyless: !!keyless }); }
 
@@ -286,13 +286,21 @@
     });
     return list.slice(0, 10);
   }
+  function countAr(n) {
+    if (n === 1) return 'مسار واحد';
+    if (n === 2) return 'مسارين';
+    if (n <= 10) return n + ' مسارات';
+    return n + ' مسارا';
+  }
   function finalError(fails) {
     var uniq = [];
     fails.forEach(function (f) { if (!uniq.some(function (u) { return u.ar === f.ar; })) uniq.push(f); });
-    var f0 = uniq[0] || { ar: 'تعذّر إكمال الطلب. اضغط «إعادة» للمحاولة مرة أخرى.' };
+    var f0 = uniq[0] || { ar: 'تعذّر إكمال الطلب الآن. اضغط «إعادة» بعد قليل.' };
     var e = new Error(f0.ar);
     e.detail = fails.map(function (f) { return f.where + ' → ' + (f.raw || f.ar); }).slice(0, 8).join('\n');
-    e.hint = fails.length > 1 ? 'فشلت ' + fails.length + ' محاولة: النموذج الأساسي والبدائل بعده.' : '';
+    e.hint = fails.length > 1
+      ? 'جرّبتُ الفريق ' + countAr(fails.length) + ' مختلفة، وأعدت كل واحدة منها ثلاث مرات، ولم ينجح أي منها. إن تكرّر الأمر فاحفظ مفتاحا آخر من الإعدادات.'
+      : 'إن تكرّر الأمر فاحفظ مفتاحا آخر من الإعدادات.';
     return e;
   }
 
@@ -327,7 +335,13 @@
       if (i >= list.length) return Promise.reject(finalError(fails));
       var att = list[i++];
       if (!first) first = att;
-      else if (opts.onSwitch) opts.onSwitch({ prov: att.prov, model: att.model, label: PROVIDER_AR[att.prov] || att.prov, from: first });
+      else if (opts.onSwitch) {
+        var same = first.prov === att.prov;
+        opts.onSwitch({
+          prov: att.prov, model: att.model, same: same, from: first,
+          label: same ? ('نموذج بديل من ' + (PROVIDER_AR[att.prov] || att.prov)) : (PROVIDER_AR[att.prov] || att.prov)
+        });
+      }
       return attempt(att, 1).then(function (res) { return res ? res : step(); });
     }
     return step();
@@ -817,7 +831,7 @@
       out.switches.push({ from: s.from.prov + '/' + s.from.model, to: s.prov + '/' + s.model });
       if (switched) return;
       switched = true;
-      say('james', 'المسار الأساسي لم يستجب الآن، فتحوّل الفريق تلقائيا إلى ' + s.label + ' — البناء مستمر.', 'note');
+      say('james', 'المسار الأساسي لم يستجب الآن، فتحوّل الفريق تلقائيا إلى ' + s.label + '. لم يتوقف شيء.', 'note');
     }
     function status(agent, s, label) { onStatus(agent, s, label); }
     function say(agent, text, kind) { onMessage({ agent: agent, text: text, kind: kind || 'text' }); }
