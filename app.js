@@ -186,7 +186,6 @@
     ' try{Object.defineProperty(window,"localStorage",{value:mk,configurable:true})}catch(e2){}',
     ' try{Object.defineProperty(window,"sessionStorage",{value:mk,configurable:true})}catch(e3){}',
     '}',
-    '}catch(e){}',
     'try{',
     ' window.addEventListener("error",function(e){parent.postMessage({__t:TAG,type:"error",msg:(e.message||"خطأ")+" (سطر "+(e.lineno||"?")+")"},"*")},true);',
     ' window.addEventListener("unhandledrejection",function(e){parent.postMessage({__t:TAG,type:"error",msg:"وعد مرفوض: "+((e.reason&&e.reason.message)||e.reason)},"*")},true);',
