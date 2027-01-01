@@ -31,16 +31,23 @@
     }
     return h;
   }
-  function friendlyError(status, msg, keyless) {
-    if (!keyless && /free-models-per-day|free_daily|free model requests per day/i.test(msg || '')) {
-      return 'انتهت حصة النماذج المجانية اليومية لهذا المفتاح كله (50 طلبا)، وكل النماذج المجانية تشترك فيها، فتغيير النموذج لن يفيد.';
-    }
-    if (keyless && (status === 402 || /FREE_LIMIT|free limit|quota|exceeded/i.test(msg || ''))) {
-      return 'انتهت الحصة المجانية لهذه الشبكة (Pollinations: 30 ردا في اليوم). أضف مفتاح OpenRouter من الإعدادات للمتابعة بلا هذا الحد.';
-    }
-    if (status === 429) return 'الطلبات كثيرة الآن على النماذج المجانية. انتظر قليلا ثم أعد المحاولة.';
-    return msg || ('HTTP ' + status);
+  /* كل خطأ يصل إلى المستخدم بالعربية: جملة واحدة + الخطوة التالية.
+     نص المزوّد الأصلي (بالإنجليزية) يبقى في err.detail للطي فقط. */
+  function arabicError(status, raw, ctx) {
+    var m = String(raw || '');
+    var st = Number(status) || 0;
+    var keyless = !!(ctx && ctx.keyless);
+    if (/safety|blocked|prohibited|RECITATION/i.test(m)) return 'رفض النموذج هذا المحتوى. أعد صياغة الفكرة بكلمات أوضح ثم أرسلها.';
+    if (st === 401 || st === 403) return 'المفتاح غير صالح أو منتهي. احفظ مفتاحا صالحا من الإعدادات ثم أعد المحاولة.';
+    if (/free-models-per-day|free_daily|free model requests per day/i.test(m)) return 'انتهت حصة النماذج المجانية اليومية لهذا المفتاح كله (50 طلبا)، وكل النماذج المجانية تشترك فيها، فتغيير النموذج لن يفيد. تعود الحصة بعد منتصف الليل بتوقيت UTC.';
+    if (keyless && (st === 402 || /FREE_LIMIT|free limit|quota|exceeded|RESOURCE_EXHAUSTED/i.test(m))) return 'انتهت الحصة المجانية لهذه الشبكة اليوم. احفظ مفتاح Google أو مفتاح OpenRouter من الإعدادات للمتابعة الآن.';
+    if (st === 429 || /RESOURCE_EXHAUSTED|rate.?limit/i.test(m)) return 'الخدمة ترفض الطلبات لكثرة الاستخدام الآن. انتظر نصف دقيقة ثم اضغط «إعادة».';
+    if (st === 500 || st === 502 || st === 503 || st === 504 || /high demand|overload|unavailable|try again later|internal error/i.test(m)) return 'خوادم النموذج مشغولة الآن. اضغط «إعادة» بعد قليل، أو اختر نموذجا آخر من الإعدادات.';
+    if (st === 404) return 'هذا النموذج غير متاح لهذا الحساب. اختر نموذجا آخر من الإعدادات.';
+    if (st === 0 || /failed to fetch|networkerror|network error|load failed|fetch failed/i.test(m)) return 'تعذّر الاتصال بالشبكة. تأكد من الإنترنت ثم أعد المحاولة.';
+    return 'تعذّر إكمال الطلب. اضغط «إعادة»، وإن تكرّر فاختر نموذجا آخر من الإعدادات.';
   }
+  function friendlyError(status, msg, keyless) { return arabicError(status, msg, { keyless: !!keyless }); }
 
   var AGENTS = [
     { id: 'james',   name: 'جيمس',   en: 'James',   color: '#43c98b',
@@ -160,58 +167,72 @@
     return out;
   }
 
-  /* ---------------- OpenRouter / Pollinations / Gemini ---------------- */
-  function callModel(key, model, messages, maxTokens, signal) {
-    var prov = providerName();
+  /* ---------------- النداء: مزوّد واحد، نموذج واحد ---------------- */
+  var PROVIDER_AR = { openrouter: 'OpenRouter', gemini: 'Google', pollinations: 'النموذج المجاني المشترك' };
+
+  function providerError(prov, model, status, raw) {
+    var e = new Error(arabicError(status, raw, { keyless: prov === 'pollinations', provider: prov }));
+    e.status = status;
+    e.raw = String(raw || '').slice(0, 400);
+    e.provider = prov; e.model = model;
+    e.__providerError = true;
+    return e;
+  }
+  function netGuard(prov, model) {
+    return function (e) {
+      if (e && e.name === 'AbortError') throw e;
+      if (e && e.__providerError) throw e;
+      throw providerError(prov, model, 0, (e && e.message) || 'network error');
+    };
+  }
+
+  function callProvider(prov, model, messages, maxTokens, signal) {
     if (prov === 'gemini') {
-      return fetch(GEMINI_BASE + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(CFG.gemini), {
+      var gm = (model && model !== 'default') ? model : GEMINI_MODEL;
+      return fetch(GEMINI_BASE + gm + ':generateContent?key=' + encodeURIComponent(CFG.gemini), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(geminiBody(messages, maxTokens)), signal: signal
       }).then(function (r) {
         return r.text().then(function (t) {
           var j = null; try { j = JSON.parse(t); } catch (e) {}
-          if (!r.ok || (j && j.error)) {
-            var err = new Error(friendlyError(r.status, (j && j.error && j.error.message) || ('HTTP ' + r.status), false));
-            err.status = r.status; throw err;
-          }
+          if (!r.ok || (j && j.error)) throw providerError(prov, gm, r.status, (j && j.error && j.error.message) || t || ('HTTP ' + r.status));
           var c = geminiParse(j);
-          if (!c.trim()) { var e2 = new Error('رد فارغ من النموذج'); e2.status = 502; throw e2; }
-          return { content: c, model: GEMINI_MODEL };
+          if (!c || !c.trim()) throw providerError(prov, gm, 502, 'empty response');
+          return { content: c, model: gm, provider: prov };
         });
-      });
+      }).catch(netGuard(prov, gm));
     }
-    var body = { model: modelFor(key, model), messages: messages, max_tokens: maxTokens, temperature: 0.35 };
-    return fetch(endpointFor(key), { method: 'POST', headers: headersFor(key), body: JSON.stringify(body), signal: signal })
-      .then(function (r) {
-        return r.text().then(function (t) {
-          var j = null; try { j = JSON.parse(t); } catch (e) {}
-          if (!r.ok) {
-            var err = new Error(friendlyError(r.status, (j && j.error && j.error.message) || ('HTTP ' + r.status), !key));
-            err.status = r.status; throw err;
-          }
-          var c = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-          if (typeof c !== 'string' || !c.trim()) { var e2 = new Error('رد فارغ من النموذج'); e2.status = 502; throw e2; }
-          return { content: c, model: (j && j.model) || model, usage: j && j.usage };
-        });
+    var key = prov === 'openrouter' ? CFG.openrouter : null;
+    var mdl = prov === 'pollinations' ? POLL_MODEL : model;
+    var body = { model: mdl, messages: messages, max_tokens: maxTokens, temperature: 0.35 };
+    return fetch(prov === 'openrouter' ? ENDPOINT : POLL_TEXT, {
+      method: 'POST', headers: headersFor(key), body: JSON.stringify(body), signal: signal
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null; try { j = JSON.parse(t); } catch (e) {}
+        if (!r.ok) throw providerError(prov, mdl, r.status, (j && j.error && j.error.message) || t || ('HTTP ' + r.status));
+        var c = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+        if (typeof c !== 'string' || !c.trim()) throw providerError(prov, mdl, 502, 'empty response');
+        return { content: c, model: mdl, provider: prov, usage: j && j.usage };
       });
+    }).catch(netGuard(prov, mdl));
   }
 
-  function callModelStream(key, model, messages, maxTokens, onDelta, signal) {
-    /* البث متاح مع OpenRouter؛ غيره يعيد الرد كاملا في دفعة واحدة */
-    if (providerName() === 'gemini') {
-      return callModel(key, model, messages, maxTokens, signal).then(function (res) {
+  /* البث متاح مع OpenRouter فقط؛ الباقي يعيد الرد كاملا في دفعة واحدة */
+  function callProviderStream(prov, model, messages, maxTokens, onDelta, signal) {
+    if (prov !== 'openrouter') {
+      return callProvider(prov, model, messages, maxTokens, signal).then(function (res) {
         if (onDelta) onDelta(res.content, res.content.length);
         return res;
       });
     }
-    var body = { model: modelFor(key, model), messages: messages, max_tokens: maxTokens, temperature: 0.35, stream: true };
-    return fetch(endpointFor(key), { method: 'POST', headers: headersFor(key), body: JSON.stringify(body), signal: signal })
+    var body = { model: model, messages: messages, max_tokens: maxTokens, temperature: 0.35, stream: true };
+    return fetch(ENDPOINT, { method: 'POST', headers: headersFor(CFG.openrouter), body: JSON.stringify(body), signal: signal })
       .then(function (r) {
         if (!r.ok) {
           return r.text().then(function (t) {
             var j = null; try { j = JSON.parse(t); } catch (e) {}
-            var err = new Error(friendlyError(r.status, (j && j.error && j.error.message) || ('HTTP ' + r.status), !key));
-            err.status = r.status; throw err;
+            throw providerError(prov, model, r.status, (j && j.error && j.error.message) || t || ('HTTP ' + r.status));
           });
         }
         var reader = r.body.getReader();
@@ -219,7 +240,7 @@
         var buf = '', content = '';
         function pump() {
           return reader.read().then(function (res) {
-            if (res.done) return { content: content, model: model };
+            if (res.done) return { content: content, model: model, provider: prov };
             buf += dec.decode(res.value, { stream: true });
             var lines = buf.split('\n');
             buf = lines.pop();
@@ -238,86 +259,82 @@
           });
         }
         return pump();
-      });
+      }).catch(netGuard(prov, model));
   }
 
-  function ask(key, messages, maxTokens, opts) {
-    opts = opts || {};
-    var models;
-    if (providerName() !== 'openrouter') models = ['default'];
-    else if (opts.models) models = opts.models;
-    else {
-      var chain = MODELS.slice();
-      if (CHOSEN) { chain = [CHOSEN].concat(MODELS.filter(function (m) { return m !== CHOSEN; })); }
-      models = chain;
-    }
+  /* ---------------- سلسلة المحاولات: إعادة، ثم نموذج آخر، ثم مزوّد آخر ---------------- */
+  var MAX_TRIES = 3;
+  function isTransient(st) { return st === 0 || st === 429 || st === 500 || st === 502 || st === 503 || st === 504; }
+  function retryAfterMs(raw) {
+    var m = /retry[_ -]?after[^0-9]{0,12}(\d+)/i.exec(String(raw || ''));
+    return m ? Math.min(6000, parseInt(m[1], 10) * 1000) : 0;
+  }
+  function orChain() {
+    var chain = MODELS.slice();
+    if (CHOSEN) chain = [CHOSEN].concat(MODELS.filter(function (m) { return m !== CHOSEN; }));
+    return chain;
+  }
+  function attemptList() {
+    var list = [], provs = [];
+    if (CFG.openrouter) provs.push('openrouter');
+    if (CFG.gemini) provs.push('gemini');
+    provs.push('pollinations');
+    provs.forEach(function (p) {
+      if (p === 'openrouter') orChain().forEach(function (m) { list.push({ prov: p, model: m }); });
+      else if (p === 'gemini') [GEMINI_MODEL, GEMINI_MODEL_LITE].forEach(function (m) { list.push({ prov: p, model: m }); });
+      else list.push({ prov: p, model: POLL_MODEL });
+    });
+    return list.slice(0, 10);
+  }
+  function finalError(fails) {
+    var uniq = [];
+    fails.forEach(function (f) { if (!uniq.some(function (u) { return u.ar === f.ar; })) uniq.push(f); });
+    var f0 = uniq[0] || { ar: 'تعذّر إكمال الطلب. اضغط «إعادة» للمحاولة مرة أخرى.' };
+    var e = new Error(f0.ar);
+    e.detail = fails.map(function (f) { return f.where + ' → ' + (f.raw || f.ar); }).slice(0, 8).join('\n');
+    e.hint = fails.length > 1 ? 'فشلت ' + fails.length + ' محاولة: النموذج الأساسي والبدائل بعده.' : '';
+    return e;
+  }
+
+  function runAttempts(messages, maxTokens, opts, stream) {
+    var list = attemptList();
     var fails = [];
+    var first = null;
     var i = 0;
-    function next() {
-      if (i >= models.length) {
-        var uniq = [];
-        fails.forEach(function (f) { if (!uniq.some(function (u) { return u.msg === f.msg; })) uniq.push(f); });
-        var first = uniq[0] || { msg: 'خطأ غير معروف' };
-        var extra = uniq.length > 1 ? ' (وفشلت ' + uniq.length + ' محاولات)' : '';
-        var err = new Error(first.msg + extra);
-        err.hint = 'جرّب «إعادة» أو اختر نموذجا آخر من الإعدادات.';
-        return Promise.reject(err);
-      }
-      var model = models[i++];
-      if (opts.onTry) opts.onTry(model);
-      return callModel(key, model, messages, maxTokens, opts.signal).then(function (res) {
+
+    function attempt(att, tries) {
+      if (opts.onTry) opts.onTry(att.model, att.prov);
+      var p = stream
+        ? callProviderStream(att.prov, att.model, messages, maxTokens, opts.onDelta, opts.signal)
+        : callProvider(att.prov, att.model, messages, maxTokens, opts.signal);
+      return p.then(function (res) {
         if (opts.validate && !opts.validate(res.content)) {
-          fails.push({ model: model, msg: 'رد النموذج غير مكتمل' });
-          return next();
+          throw providerError(att.prov, att.model, 422, 'incomplete response');
         }
         return res;
       }).catch(function (e) {
         if (e && e.name === 'AbortError') throw e;
-        fails.push({ model: model, msg: (e && e.message ? e.message.slice(0, 140) : 'خطأ') });
-        return sleep(700).then(next);
+        if (isTransient(e && e.status) && tries < MAX_TRIES) {
+          var wait = retryAfterMs(e.raw) || (700 * tries + 300);
+          return sleep(wait).then(function () { return attempt(att, tries + 1); });
+        }
+        fails.push({ ar: (e && e.message) || 'خطأ', raw: e && e.raw, where: (PROVIDER_AR[att.prov] || att.prov) + ' / ' + att.model });
+        return null;
       });
     }
-    return next();
+
+    function step() {
+      if (i >= list.length) return Promise.reject(finalError(fails));
+      var att = list[i++];
+      if (!first) first = att;
+      else if (opts.onSwitch) opts.onSwitch({ prov: att.prov, model: att.model, label: PROVIDER_AR[att.prov] || att.prov, from: first });
+      return attempt(att, 1).then(function (res) { return res ? res : step(); });
+    }
+    return step();
   }
 
-  function askStream(key, messages, maxTokens, opts) {
-    opts = opts || {};
-    var models;
-    if (providerName() !== 'openrouter') models = ['default'];
-    else if (opts.models) models = opts.models;
-    else {
-      var chain = MODELS.slice();
-      if (CHOSEN) { chain = [CHOSEN].concat(MODELS.filter(function (m) { return m !== CHOSEN; })); }
-      models = chain;
-    }
-    var fails = [];
-    var i = 0;
-    function next() {
-      if (i >= models.length) {
-        var uniq = [];
-        fails.forEach(function (f) { if (!uniq.some(function (u) { return u.msg === f.msg; })) uniq.push(f); });
-        var first = uniq[0] || { msg: 'خطأ غير معروف' };
-        var extra = uniq.length > 1 ? ' (وفشلت ' + uniq.length + ' محاولات)' : '';
-        var err = new Error(first.msg + extra);
-        err.hint = 'جرّب «إعادة» أو اختر نموذجا آخر من الإعدادات.';
-        return Promise.reject(err);
-      }
-      var model = models[i++];
-      if (opts.onTry) opts.onTry(model);
-      return callModelStream(key, model, messages, maxTokens, opts.onDelta, opts.signal).then(function (res) {
-        if (opts.validate && !opts.validate(res.content)) {
-          fails.push({ model: model, msg: 'رد النموذج غير مكتمل' });
-          return next();
-        }
-        return res;
-      }).catch(function (e) {
-        if (e && e.name === 'AbortError') throw e;
-        fails.push({ model: model, msg: (e && e.message ? e.message.slice(0, 140) : 'خطأ') });
-        return sleep(500).then(next);
-      });
-    }
-    return next();
-  }
+  function ask(key, messages, maxTokens, opts) { return runAttempts(messages, maxTokens, opts || {}, false); }
+  function askStream(key, messages, maxTokens, opts) { return runAttempts(messages, maxTokens, opts || {}, true); }
 
   /* ---------------- استخراج ---------------- */
   function extractJson(text) {
@@ -436,6 +453,24 @@
       'بعد أن أنهى الفريق العمل، قدّم للمستخدم رسالة قصيرة بالعربية الفصحى: ماذا بُني، أهم ثلاث مزايا، وكيف يثبّت ملف APK على أندرويد (السماح بالتثبيت من مصدر غير معروف عند الحاجة).',
       'لا تذكر أسماء الوكلاء ولا تفاصيل تقنية للنماذج. من 60 إلى 120 كلمة، بلا مقدمات ولا عناوين.'
     ].join('\n');
+  }
+
+  function sysJamesIntent() {
+    return [
+      'أنت «جيمس»، قائد فريق من أربعة وكلاء ذكاء اصطناعي مهمتهم بناء تطبيق من فكرة المستخدم.',
+      'مهمتك الآن: أن تحكم على رسالة المستخدم: هل هي فكرة تطبيق نبنيه فعلا، أم مجرد كلام؟',
+      'فكرة = رسالة تطلب شيئا نبنيه، ولو بكلمات قليلة. مثل: «تطبيق ملاحظات»، «أريد حاسبة»، «موقع لوصفات»، «آلة حاسبة بسيطة مع بحث».',
+      'كلام = تحية أو سؤال أو شكر أو طلب غامض لا شيء فيه نبنيه. مثل: «اهلا»، «سلام»، «كيف حالك»، «شنو كديرو»، «شكرا»، «من أنتم؟».',
+      'إن كانت كلاما، اكتب ردا قصيرا بالعربية الفصحى في جملة أو جملتين: رحّب باختصار، قل إنك وفريقك جاهزون لبناء تطبيق، واطلب منه وصف التطبيق الذي يريده مع مثال قصير. لا تبدأ أي بناء ولا تذكر النماذج.',
+      'أعد JSON فقط دون أي كلام خارجه، بهذا الشكل بالضبط:',
+      '{"kind":"idea" أو "chat","idea":"إن كانت فكرة: إعادة صياغة واضحة لها في سطر واحد، وإلا نص فارغ","reply":"إن كانت كلاما: ردك العربي القصير، وإلا نص فارغ"}'
+    ].join('\n');
+  }
+
+  function looksLikeGreeting(t) {
+    var s = String(t || '').trim().toLowerCase();
+    if (s.length > 40) return false;
+    return /^(اهلا|أهلا|هلا|السلام|سلام|صباح|مساء|مرحبا|هاي|hi|hello|hey|thanks|شكرا|شكرًا|ok|okay|بسلامة|كيف حالك|labas|لاباس)/.test(s);
   }
 
   /* ---------------- الخطوات ---------------- */
@@ -604,6 +639,35 @@
       });
   }
 
+  function stageIntent(key, text, opts) {
+    opts = opts || {};
+    return ask(key, [
+      { role: 'system', content: sysJamesIntent() },
+      { role: 'user', content: 'رسالة المستخدم:\n' + text }
+    ], 400, { signal: opts.signal, onTry: opts.onTry, onSwitch: opts.onSwitch, validate: function (c) { return !!extractJson(c); } })
+      .then(function (res) {
+        var j = extractJson(res.content) || {};
+        var kind = (j.kind === 'idea') ? 'idea' : 'chat';
+        var idea = String(j.idea || '').trim();
+        var reply = String(j.reply || '').trim();
+        if (kind === 'idea' && !idea) idea = String(text || '').trim();
+        if (kind === 'chat' && !reply) {
+          reply = looksLikeGreeting(text)
+            ? 'أهلا بك. أنا جيمس، ومعي فريق يبني التطبيقات. صف لي التطبيق الذي تريده في سطر أو سطرين، مثل «تطبيق ملاحظات مع بحث» أو «حاسبة بسيطة»، وأبدأ فورا.'
+            : 'لم أفهم من رسالتك تطبيقا أبنيه. اكتب فكرتك في سطر أو سطرين، مثل «تطبيق ملاحظات مع بحث» أو «قائمة مشتريات»، وأبدأ فورا.';
+        }
+        return { kind: kind, idea: idea, reply: reply };
+      })
+      .catch(function (e) {
+        /* إن تعذّر الحكم، لا نعطّل المستخدم: التحية الواضحة تبقى تحية، وغيرها يُبنى */
+        if (e && e.name === 'AbortError') throw e;
+        if (looksLikeGreeting(text)) {
+          return { kind: 'chat', idea: '', reply: 'أهلا بك. صف لي التطبيق الذي تريده في سطر أو سطرين، وأبدأ فورا.', offline: true };
+        }
+        return { kind: 'idea', idea: String(text || '').trim(), reply: '' };
+      });
+  }
+
   function stageCode(key, idea, brief, opts) {
     opts = opts || {};
     var messages = [
@@ -746,14 +810,22 @@
     var testFn = opts.testFn || function () { return Promise.resolve({ errors: [], checks: [] }); };
     var used = [];
     var out = { idea: idea };
+    var switched = false;
     function onTry(m) { used.push(m); }
+    function onSwitch(s) {
+      out.switches = out.switches || [];
+      out.switches.push({ from: s.from.prov + '/' + s.from.model, to: s.prov + '/' + s.model });
+      if (switched) return;
+      switched = true;
+      say('james', 'المسار الأساسي لم يستجب الآن، فتحوّل الفريق تلقائيا إلى ' + s.label + ' — البناء مستمر.', 'note');
+    }
     function status(agent, s, label) { onStatus(agent, s, label); }
     function say(agent, text, kind) { onMessage({ agent: agent, text: text, kind: kind || 'text' }); }
 
-    onMessage({ agent: 'user', text: idea, kind: 'text' });
+    if (!opts.noEcho) onMessage({ agent: 'user', text: idea, kind: 'text' });
 
     status('james', 'work', 'يقرأ الفكرة ويصيغ الموجز');
-    return stageBrief(key, idea, { signal: signal, onTry: onTry }).then(function (brief) {
+    return stageBrief(key, idea, { signal: signal, onTry: onTry, onSwitch: onSwitch }).then(function (brief) {
       out.brief = brief;
       status('james', 'done', 'الموجز جاهز');
       say('james', 'فهمت الفكرة. التطبيق: «' + brief.appName + '» — ' + (brief.tagline || '') +
@@ -763,7 +835,7 @@
       if (opts.onBrief) opts.onBrief(brief);
 
       status('michael', 'work', 'يكتب كود التطبيق');
-      return stageCode(key, idea, brief, { signal: signal, onTry: onTry, onDelta: opts.onCodeDelta });
+      return stageCode(key, idea, brief, { signal: signal, onTry: onTry, onSwitch: onSwitch, onDelta: opts.onCodeDelta });
     }).then(function (m) {
       out.code = m.code;
       status('michael', 'done', 'الكود جاهز (' + Math.round(m.code.length / 1024) + ' كيلوبايت)');
@@ -781,7 +853,7 @@
           return;
         }
         status('emma', 'work', 'تصلح ما وجدته');
-        return stageReview(key, out.brief, out.code, rep.text, { signal: signal, onTry: onTry }).then(function (rev) {
+        return stageReview(key, out.brief, out.code, rep.text, { signal: signal, onTry: onTry, onSwitch: onSwitch }).then(function (rev) {
           out.emma = { issues: rev.issues, fixed: rev.fixed };
           if (rev.fixed) {
             out.code = rev.code;
@@ -801,14 +873,14 @@
       });
     }).then(function () {
       status('olivia', 'work', 'تختار الاسم والأيقونة');
-      return stagePack(key, out.brief, out.code, { signal: signal, onTry: onTry });
+      return stagePack(key, out.brief, out.code, { signal: signal, onTry: onTry, onSwitch: onSwitch });
     }).then(function (pack) {
       out.pack = pack;
       status('olivia', 'done', 'الهوية جاهزة');
       say('olivia', 'التطبيق سيظهر باسم «' + pack.appName + '» مع أيقونة ' + pack.symbol + ' بتدرّج ' + pack.colors.from + ' ← ' + pack.colors.to + '. جمّعت الملف وهو جاهز للتوقيع.', 'text');
 
       status('james', 'work', 'يكتب رسالة التسليم');
-      return stageFinal(key, out.brief, out.code, { signal: signal, onTry: onTry });
+      return stageFinal(key, out.brief, out.code, { signal: signal, onTry: onTry, onSwitch: onSwitch });
     }).then(function (finalText) {
       out.finalText = finalText;
       status('james', 'done', 'التسليم جاهز');
@@ -827,6 +899,7 @@
     setModel: setModel,
     chosenModel: chosenModel,
     providerName: providerName,
+    stageIntent: stageIntent,
     stageBrief: stageBrief,
     stageCode: stageCode,
     stageReview: stageReview,
@@ -835,12 +908,12 @@
     stageEdit: stageEdit,
     genImage: genImage,
     genImagePollinations: genImagePollinations,
-    callModelStream: callModelStream,
+    callModelStream: callProviderStream,
     svgPlaceholder: svgPlaceholder,
     reportText: reportText,
     AGENTS: AGENTS,
     MODELS: MODELS,
-    callModel: callModel,
+    callModel: callProvider,
     extractJson: extractJson,
     extractHtml: extractHtml,
     looksComplete: looksComplete
