@@ -31,8 +31,8 @@
     }
     return h;
   }
-  function friendlyError(status, msg) {
-    if (status === 402 || /FREE_LIMIT|free limit|quota|exceeded/i.test(msg || '')) {
+  function friendlyError(status, msg, keyless) {
+    if (keyless && (status === 402 || /FREE_LIMIT|free limit|quota|exceeded/i.test(msg || ''))) {
       return 'انتهت الحصة المجانية لهذه الشبكة (Pollinations: 30 ردا في اليوم). أضف مفتاح OpenRouter من الإعدادات للمتابعة بلا هذا الحد.';
     }
     if (status === 429) return 'الطلبات كثيرة الآن على النماذج المجانية. انتظر قليلا ثم أعد المحاولة.';
@@ -75,7 +75,7 @@
         try { j = JSON.parse(t); } catch (e) {}
         if (!r.ok) {
           var msg = (j && j.error && j.error.message) || ('HTTP ' + r.status);
-          var err = new Error(friendlyError(r.status, msg));
+          var err = new Error(friendlyError(r.status, msg, !key));
           err.status = r.status;
           throw err;
         }
@@ -131,7 +131,7 @@
       if (!r.ok) {
         return r.text().then(function (t) {
           var j = null; try { j = JSON.parse(t); } catch (e) {}
-          var err = new Error(friendlyError(r.status, (j && j.error && j.error.message) || ('HTTP ' + r.status)));
+          var err = new Error(friendlyError(r.status, (j && j.error && j.error.message) || ('HTTP ' + r.status), !key));
           err.status = r.status;
           throw err;
         });
