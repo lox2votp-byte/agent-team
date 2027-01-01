@@ -438,8 +438,8 @@
       c.textContent = 'مفتاح جاهز';
       c.className = 'chip';
     } else if (GKEY) {
-      c.textContent = 'Google · gemini-3.5-flash';
-      c.className = 'chip model';
+      c.textContent = 'Google';
+      c.className = 'chip';
       c.title = 'النص عبر مفتاح Google المحفوظ على جهازك، والصور عبر Pollinations المجاني';
     } else {
       c.textContent = 'بدون مفتاح';
