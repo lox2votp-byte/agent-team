@@ -403,4 +403,8 @@
   if (!window.crypto || !crypto.subtle) {
     toast('هذا المتصفح لا يدعم التوقيع عبر WebCrypto، فلن يعمل بناء APK.', true);
   }
+
+  /* خطافات للاختبار الآلي: نفس شيفرة الفحص التي تستخدمها إيما، ونفس شيفرة بناء الحزمة */
+  window.__testApp = testApp;
+  window.__injectShim = injectShim;
 })();
