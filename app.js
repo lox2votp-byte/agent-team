@@ -7,6 +7,11 @@
   var AG = {};
   Pipeline.AGENTS.forEach(function (a) { AG[a.id] = a; });
 
+  function avUrl(id) {
+    if (window.AVATARS && window.AVATARS[id]) return window.AVATARS[id];
+    return 'avatars/' + id + '-round.png';
+  }
+
   var S = { brief: null, code: null, pack: null, version: 0, busy: false };
   var typings = {};
 
@@ -22,7 +27,7 @@
     Pipeline.AGENTS.forEach(function (a) {
       var d = document.createElement('div');
       d.className = 'av-item';
-      d.innerHTML = '<img src="avatars/' + a.id + '-round.png" alt="' + a.name + '"><b>' + a.name + '</b><small>' + a.role + '</small>';
+      d.innerHTML = '<img src="' + avUrl(a.id) + '" alt="' + a.name + '"><b>' + a.name + '</b><small>' + a.role + '</small>';
       box.appendChild(d);
     });
   }
@@ -46,7 +51,7 @@
     body.className = 'body';
     if (!isUser) {
       var img = document.createElement('img');
-      img.className = 'av'; img.src = 'avatars/' + m.agent + '-round.png'; img.alt = AG[m.agent].name;
+      img.className = 'av'; img.src = avUrl(m.agent); img.alt = AG[m.agent].name;
       wrap.appendChild(img);
     }
     var who = document.createElement('div');
@@ -73,7 +78,7 @@
     if (typings[agentId]) return;
     var wrap = document.createElement('div');
     wrap.className = 'msg';
-    wrap.innerHTML = '<img class="av" src="avatars/' + agentId + '-round.png" alt="">' +
+    wrap.innerHTML = '<img class="av" src="' + avUrl(agentId) + '" alt="">' +
       '<div class="body"><div class="who"><b>' + AG[agentId].name + '</b><span>' + AG[agentId].role + '</span></div>' +
       '<div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div></div>';
     feed().appendChild(wrap);
@@ -102,7 +107,7 @@
   function addCard(pack, code, version, note) {
     var wrap = document.createElement('div');
     wrap.className = 'msg';
-    wrap.innerHTML = '<img class="av" src="avatars/olivia-round.png" alt="أوليفيا">';
+    wrap.innerHTML = '<img class="av" src="' + avUrl('olivia') + '" alt="أوليفيا">';
     var body = document.createElement('div');
     body.className = 'body';
     body.innerHTML = '<div class="who"><b>أوليفيا</b><span>التجميع والتسليم</span></div>';
