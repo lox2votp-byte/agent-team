@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  window.__build = 'b9';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
+  window.__build = 'b10';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
   var KEY = null;          /* ذاكرة الجلسة فقط */
   var GKEY = null;
   var LS_GKEY = 'agent-team.google-key';
@@ -343,7 +343,10 @@
   }
 
   /* ---------------- الحكم على الرسالة قبل البناء ---------------- */
+  var switchShown = false;
   function switchNote(s) {
+    if (switchShown) return;
+    switchShown = true;
     addMsg({ agent: 'james', text: 'المسار الأساسي لم يستجب الآن، فتحوّل الفريق تلقائيا إلى ' + s.label + '. لم يتوقف شيء.', kind: 'note' });
   }
 
@@ -379,6 +382,7 @@
   /* ---------------- البناء الأول ---------------- */
   function startBuild(idea) {
     S.busy = true; setBusy(true);
+    switchShown = false;
     window.__perf = window.__perf || { t0: performance.now(), firstVisibleMs: null, doneMs: null };
     if (!window.__perf.firstVisibleMs) window.__perf.t0 = performance.now();
     setNote('الفريق يعمل الآن… اترك الصفحة مفتوحة.');
@@ -420,6 +424,7 @@
   /* ---------------- التعديل بعد البناء ---------------- */
   function applyEdit(instruction) {
     S.busy = true; setBusy(true);
+    switchShown = false;
     addMsg({ agent: 'user', text: instruction });
     setNote('مايكل يطبّق التعديل…');
 
