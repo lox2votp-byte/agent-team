@@ -80,6 +80,12 @@
     typings[agentId] = wrap;
     scrollEnd();
   }
+  function typingText(agentId, text) {
+    var w = typings[agentId];
+    if (!w) return;
+    var b = w.querySelector('.bubble');
+    if (b) b.textContent = text;
+  }
   function clearTyping(agentId) {
     if (typings[agentId]) { typings[agentId].remove(); delete typings[agentId]; }
   }
@@ -294,6 +300,7 @@
         if (m.agent === 'michael' && m.kind === 'code') { /* الكود يأتي في البطاقة */ }
       },
       onBrief: function (b) { S.brief = b; },
+      onCodeDelta: function (d, total) { typingText('michael', 'يكتب الكود… ' + (total / 1024).toFixed(1) + ' ك.ب'); },
       testFn: testApp
     }).then(function (out) {
       S.brief = out.brief; S.code = out.code; S.pack = out.pack; S.version = 1;
@@ -322,15 +329,22 @@
 
     var pre = Promise.resolve({ imgDataUrl: null, note: null });
     if (wantsImage) {
-      if (!GKEY) {
-        pre = Promise.resolve({ imgDataUrl: Pipeline.svgPlaceholder(instruction, S.brief), note: 'لا يوجد مفتاح صور، فوضعت رسما بديلا (SVG) بدل صورة مولّدة.' });
-      } else {
-        pre = Pipeline.genImage(GKEY, instruction, S.brief).then(function (r) {
-          return { imgDataUrl: r.dataUrl, note: null };
-        }).catch(function (e) {
-          return { imgDataUrl: Pipeline.svgPlaceholder(instruction, S.brief), note: 'تعذّر توليد الصورة (' + (e && e.message ? e.message.slice(0, 120) : 'خطأ') + ')، فوضعت رسما بديلا (SVG).' };
-        });
-      }
+      addTyping('olivia');
+      typingText('olivia', 'ترسم الصورة…');
+      pre = Pipeline.genImagePollinations(instruction, S.brief).then(function (r) {
+        clearTyping('olivia');
+        return { imgDataUrl: r.dataUrl, note: 'الصورة: Pollinations (مجاني، بلا مفتاح).' };
+      }).catch(function (e1) {
+        clearTyping('olivia');
+        if (GKEY) {
+          return Pipeline.genImage(GKEY, instruction, S.brief).then(function (r) {
+            return { imgDataUrl: r.dataUrl, note: 'الصورة: Google AI Studio (بعد رفض Pollinations: ' + (e1.message || '') + ').' };
+          }).catch(function (e2) {
+            return { imgDataUrl: Pipeline.svgPlaceholder(instruction, S.brief), note: 'تعذّر توليد صورة (' + (e2.message || 'خطأ') + ')، فوضعت رسما بديلا (SVG).' };
+          });
+        }
+        return { imgDataUrl: Pipeline.svgPlaceholder(instruction, S.brief), note: 'تعذّر توليد صورة من Pollinations (' + (e1.message || 'خطأ') + ')، ولا يوجد مفتاح Google، فوضعت رسما بديلا (SVG).' };
+      });
     }
 
     pre.then(function (img) {
