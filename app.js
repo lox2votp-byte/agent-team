@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  window.__build = 'b13';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
+  window.__build = 'b14';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
   var KEY = null;          /* ذاكرة الجلسة فقط */
   var GKEY = null;
   var LS_GKEY = 'agent-team.google-key';
@@ -101,8 +101,14 @@
   }
 
   var live = {};
+  function cleanLine(l) {
+    var s = String(l).replace(/[\s|·]+$/, '');
+    if (/^[^\n:：]{2,14}\s*[:：]\s*$/.test(s)) return null;   /* تسمية بلا قيمة */
+    return s;
+  }
   function stripNoise(t) {
-    return String(t || '').split('\n').filter(function (l) {
+    return String(t || '').split('\n').map(cleanLine).filter(function (l) {
+      if (l === null) return false;
       return !/^\s*(الألوان|الوان)\s*[:：]/.test(l) && !/^\s*ملاحظة\s*[:：]/.test(l);
     }).join('\n');
   }
