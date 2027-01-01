@@ -32,6 +32,9 @@
     return h;
   }
   function friendlyError(status, msg, keyless) {
+    if (!keyless && /free-models-per-day|free_daily|free model requests per day/i.test(msg || '')) {
+      return 'انتهت حصة النماذج المجانية اليومية لهذا المفتاح كله (50 طلبا)، وكل النماذج المجانية تشترك فيها، فتغيير النموذج لن يفيد.';
+    }
     if (keyless && (status === 402 || /FREE_LIMIT|free limit|quota|exceeded/i.test(msg || ''))) {
       return 'انتهت الحصة المجانية لهذه الشبكة (Pollinations: 30 ردا في اليوم). أضف مفتاح OpenRouter من الإعدادات للمتابعة بلا هذا الحد.';
     }
