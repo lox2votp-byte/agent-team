@@ -4,6 +4,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var KEY = null;          /* ذاكرة الجلسة فقط */
   var GKEY = null;
+  var LS_GKEY = 'agent-team.google-key';
   var AG = {};
   Pipeline.AGENTS.forEach(function (a) { AG[a.id] = a; });
 
@@ -437,8 +438,9 @@
       c.textContent = 'مفتاح جاهز';
       c.className = 'chip';
     } else if (GKEY) {
-      c.textContent = 'Google';
-      c.className = 'chip';
+      c.textContent = 'Google · gemini-3.5-flash';
+      c.className = 'chip model';
+      c.title = 'النص عبر مفتاح Google المحفوظ على جهازك، والصور عبر Pollinations المجاني';
     } else {
       c.textContent = 'بدون مفتاح';
       c.className = 'chip';
@@ -503,6 +505,10 @@
 
   /* ---------------- المفاتيح ---------------- */
   function refreshKeyUI() {
+    var kh = $('keylessHint');
+    if (kh) kh.textContent = GKEY
+      ? 'مفتاح Google محفوظ على هذا الجهاز: الوضع بلا مفتاح سيستخدمه تلقائيا، والصور عبر Pollinations المجاني.'
+      : 'بدون مفتاح: حتى 30 رسالة في اليوم لكل شبكة، أي نحو 6 تطبيقات، ونموذج واحد فقط. وإن حفظت مفتاح Google على جهازك يعمل تلقائيا بدلا منه.';
     Pipeline.setKeys({ openrouter: KEY, gemini: GKEY });
     Pipeline.setModel(MODEL);
     $('keyState').hidden = !(KEY && VALIDATED);
@@ -512,6 +518,7 @@
   }
 
   /* ---------------- الإقلاع ---------------- */
+  try { GKEY = localStorage.getItem(LS_GKEY) || null; } catch (e) { GKEY = null; }
   renderTeam();
   refreshKeyUI();
 
@@ -537,10 +544,16 @@
   $('btnSaveGKey').addEventListener('click', function () {
     var v = $('gkey').value.trim();
     if (v && !/^AIza[A-Za-z0-9_\-]{20,}$/.test(v)) { toast('هذا لا يبدو مفتاح Google AI Studio (يبدأ بـ AIza).', true); return; }
-    GKEY = v || null; $('gkey').value = ''; refreshKeyUI();
-    toast(v ? 'تم حفظ مفتاح الصور في هذه الجلسة.' : 'لا مفتاح صور.');
+    GKEY = v || null;
+    try { if (v) localStorage.setItem(LS_GKEY, v); else localStorage.removeItem(LS_GKEY); } catch (e) {}
+    $('gkey').value = ''; refreshKeyUI();
+    toast(v ? 'حُفظ المفتاح على هذا الجهاز فقط.' : 'لا مفتاح Google.');
   });
-  $('btnClearGKey').addEventListener('click', function () { GKEY = null; refreshKeyUI(); toast('مُسح مفتاح الصور.'); });
+  $('btnClearGKey').addEventListener('click', function () {
+    GKEY = null;
+    try { localStorage.removeItem(LS_GKEY); } catch (e) {}
+    refreshKeyUI(); toast('مُسح مفتاح Google من هذا الجهاز.');
+  });
   $('btnEnterChat').addEventListener('click', function () {
     if (KEY && !VALIDATED) { showKeyErr('لم يتم التحقق من المفتاح بعد. اضغط «حفظ المفتاح» أولا.'); return; }
     if (!KEY && !GKEY) { toast('احفظ مفتاح OpenRouter، أو مفتاح Google، أو ادخل بدون مفتاح.', true); return; }
@@ -550,7 +563,7 @@
   $('btnNoKey').addEventListener('click', function () {
     KEY = null; MODEL = null; VALIDATED = false; Pipeline.setModel(null); refreshKeyUI();
     show('chat');
-    setNote('الوضع بلا مفتاح: Pollinations المجاني، حتى 30 ردا في اليوم.');
+    setNote(GKEY ? 'الوضع بلا مفتاح: النص عبر مفتاح Google المحفوظ على جهازك، والصور عبر Pollinations المجاني.' : 'الوضع بلا مفتاح: Pollinations المجاني، حتى 30 ردا في اليوم.');
   });
   $('btnSettings').addEventListener('click', function () { show('key'); });
 
