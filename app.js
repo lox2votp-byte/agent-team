@@ -307,7 +307,7 @@
 
   /* ---------------- الحكم على الرسالة قبل البناء ---------------- */
   function switchNote(s) {
-    addMsg({ agent: 'james', text: 'المسار الأساسي لم يستجب الآن، فتحوّل الفريق تلقائيا إلى ' + s.label + ' — البناء مستمر.', kind: 'note' });
+    addMsg({ agent: 'james', text: 'المسار الأساسي لم يستجب الآن، فتحوّل الفريق تلقائيا إلى ' + s.label + '. لم يتوقف شيء.', kind: 'note' });
   }
 
   function submitIdea(text) {
