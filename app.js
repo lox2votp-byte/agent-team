@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  window.__build = 'b10';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
+  window.__build = 'b11';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
   var KEY = null;          /* ذاكرة الجلسة فقط */
   var GKEY = null;
   var LS_GKEY = 'agent-team.google-key';
@@ -101,7 +101,13 @@
   }
 
   var live = {};
+  function stripNoise(t) {
+    return String(t || '').split('\n').filter(function (l) {
+      return !/^\s*(الألوان|الوان)\s*[:：]/.test(l) && !/^\s*ملاحظة\s*[:：]/.test(l);
+    }).join('\n');
+  }
   function livePaint(agent, text) {
+    text = stripNoise(text);
     if (!live[agent]) {
       clearTyping(agent);
       live[agent] = addMsg({ agent: agent, text: '' });
@@ -116,6 +122,7 @@
     scrollEnd();
   }
   function liveDone(agent, text) {
+    text = stripNoise(text);
     if (!live[agent]) { livePaint(agent, text); }
     var w = live[agent];
     if (!w) return;
@@ -389,6 +396,7 @@
     Pipeline.runPipeline({
       idea: idea, key: KEY, noEcho: true,
       onStatus: function (agent, st) {
+        if (window.__perf) (window.__perf.marks = window.__perf.marks || []).push([agent, st, Math.round(performance.now() - (window.__perf.t0 || 0))]);
         if (st === 'work') addTyping(agent); else clearTyping(agent);
       },
       onToken: function (agent, text, final) {
