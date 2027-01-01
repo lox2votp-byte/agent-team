@@ -170,7 +170,8 @@
       '3) الوسم الأساسي: <html lang="ar" dir="rtl"> مع <meta name="viewport" content="width=device-width, initial-scale=1">.',
       '4) موبايل أولا: أزرار كبيرة، مساحات مريحة، واجهة نظيفة، ألوان الموجز.',
       '5) احفظ البيانات في localStorage إن احتاج التطبيق ذلك، مع قيمة ابتدائية عند أول تشغيل.',
-      '6) كل النصوص الظاهرة للمستخدم بالعربية الفصحى.',
+      '6) كل النصوص الظاهرة للمستخدم بالعربية الفصحى، والأرقام بالأرقام اللاتينية (0-9).',
+      '6ب) لا تستخدم رموز عملة ولا أي محرف خاص (مثل ر.س أو ﷼ أو ★): اكتب اسم العملة كلمة عادية (درهم، ريال، دولار) لأن الخط على أندرويد قد لا يحتوي الرمز فتظهر مربعات فارغة.',
       '7) لا تستخدم alert ولا prompt ولا confirm؛ استخدم عناصر داخل الصفحة.',
       '8) الكود يجب أن يعمل بلا أي خطأ في وحدة التحكم، وأن يكون مكتملا حتى </html>.',
       'أعد الكود كاملا داخل كتلة ```html ... ``` فقط، دون أي شرح قبلها أو بعدها.'
@@ -308,6 +309,37 @@
     });
   }
 
+
+  /* يضمن ألوان أيقونة واضحة: لا تدرّجين داكنين معا */
+  function hexToRgb(h) {
+    var m = /^#([0-9a-f]{6})$/i.exec(h || '');
+    if (!m) return null;
+    var n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function rgbToHex(rgb) {
+    return '#' + rgb.map(function (v) { var s = Math.max(0, Math.min(255, Math.round(v))).toString(16); return s.length === 1 ? '0' + s : s; }).join('');
+  }
+  function relLum(rgb) {
+    var a = rgb.map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
+  }
+  function lighten(rgb, t) { return rgb.map(function (v) { return v + (255 - v) * t; }); }
+  function clampColors(colors, brief) {
+    var f = hexToRgb(colors.from), t = hexToRgb(colors.to);
+    if (!f || !t) return colors;
+    if (relLum(f) < 0.16 && relLum(t) < 0.16) {
+      var base = hexToRgb((brief && brief.style && brief.style.primary) || '#5b7bff') || [91, 123, 255];
+      var accent = hexToRgb((brief && brief.style && brief.style.accent) || '#22c55e') || [34, 197, 94];
+      var from = lighten(base, 0.05), to = lighten(accent, 0.1);
+      if (relLum(to) < 0.3) to = lighten(to, 0.3);
+      return { from: rgbToHex(from), to: rgbToHex(to) };
+    }
+    if (relLum(f) < 0.12) f = lighten(f, 0.35);
+    if (relLum(t) < 0.12) t = lighten(t, 0.35);
+    return { from: rgbToHex(f), to: rgbToHex(t) };
+  }
+
   function stagePack(key, brief, code, opts) {
     opts = opts || {};
     return ask(key, [
@@ -323,6 +355,7 @@
         if (!/^#[0-9a-f]{6}$/i.test(pack.colors.from || '')) pack.colors.from = (brief.style && brief.style.primary) || '#5b7bff';
         if (!/^#[0-9a-f]{6}$/i.test(pack.colors.to || '')) pack.colors.to = '#a06bff';
         pack.tagline = pack.tagline || brief.tagline || '';
+        pack.colors = clampColors(pack.colors, brief);
         pack._model = res.model;
         return pack;
       });
