@@ -421,6 +421,9 @@
     if (!msg) { el.hidden = true; el.textContent = ''; return; }
     el.hidden = false;
     el.textContent = msg;
+    var opt = $('orOpt');
+    if (opt) opt.open = true;
+    try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
   }
 
   function setModelChip() {
@@ -466,6 +469,7 @@
 
   function verifyKey() {
     if (!KEY) { showKeyErr('ضع مفتاح OpenRouter أولا.'); return Promise.resolve(false); }
+    if ($('orOpt')) $('orOpt').open = true;
     $('btnSaveKey').disabled = true;
     $('btnEnterChat').disabled = true;
     showKeyErr('');
