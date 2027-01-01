@@ -170,6 +170,32 @@
       });
   }
 
+  function ask(key, messages, maxTokens, opts) {
+    opts = opts || {};
+    var models = (providerName() === 'openrouter') ? (opts.models || MODELS) : ['default'];
+    var fails = [];
+    var i = 0;
+    function next() {
+      if (i >= models.length) {
+        return Promise.reject(new Error('تعذر الحصول على رد من النماذج المجانية: ' + fails.slice(0, 3).join(' | ')));
+      }
+      var model = models[i++];
+      if (opts.onTry) opts.onTry(model);
+      return callModel(key, model, messages, maxTokens, opts.signal).then(function (res) {
+        if (opts.validate && !opts.validate(res.content)) {
+          fails.push(model.split('/')[0] + ':رد غير مكتمل');
+          return next();
+        }
+        return res;
+      }).catch(function (e) {
+        if (e && e.name === 'AbortError') throw e;
+        fails.push(model.split('/')[0] + ':' + (e && e.message ? e.message.slice(0, 60) : 'خطأ'));
+        return sleep(700).then(next);
+      });
+    }
+    return next();
+  }
+
   function askStream(key, messages, maxTokens, opts) {
     opts = opts || {};
     var models = (providerName() === 'openrouter') ? (opts.models || MODELS) : ['default'];
