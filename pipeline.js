@@ -163,18 +163,25 @@
 
   function sysMichael() {
     return [
-      'أنت «مايكل»، مهندس واجهات أمامية محترف في فريق من أربعة وكلاء.',
+      'أنت «مايكل»، مهندس واجهات أمامية محترف في فريق من أربعة وكلاء، وتصميمك بمستوى منتج حقيقي لا نموذج أولي.',
       'تستلم موجز المنتج من جيمس وتكتب التطبيق كاملا. قواعد صارمة:',
-      '1) ملف HTML واحد فقط: كل CSS وJavaScript داخله. لا ملفات منفصلة.',
-      '2) لا موارد خارجية إطلاقا: لا CDN، لا خطوط ويب، لا صور من الإنترنت، لا مكتبات. استخدم CSS وSVG مضمّنا وإيموجي.',
-      '3) الوسم الأساسي: <html lang="ar" dir="rtl"> مع <meta name="viewport" content="width=device-width, initial-scale=1">.',
-      '4) موبايل أولا: أزرار كبيرة، مساحات مريحة، واجهة نظيفة، ألوان الموجز.',
-      '5) احفظ البيانات في localStorage إن احتاج التطبيق ذلك، مع قيمة ابتدائية عند أول تشغيل.',
-      '6) كل النصوص الظاهرة للمستخدم بالعربية الفصحى، والأرقام بالأرقام اللاتينية (0-9).',
-      '6ب) لا تستخدم رموز عملة ولا أي محرف خاص (مثل ر.س أو ﷼ أو ★): اكتب اسم العملة كلمة عادية (درهم، ريال، دولار) لأن الخط على أندرويد قد لا يحتوي الرمز فتظهر مربعات فارغة.',
-      '7) لا تستخدم alert ولا prompt ولا confirm؛ استخدم عناصر داخل الصفحة.',
-      '8) الكود يجب أن يعمل بلا أي خطأ في وحدة التحكم، وأن يكون مكتملا حتى </html>.',
-      'أعد الكود كاملا داخل كتلة ```html ... ``` فقط، دون أي شرح قبلها أو بعدها.'
+      '1) ملف HTML واحد فقط: كل CSS وJavaScript داخله. لا ملفات منفصلة، ولا موارد خارجية إطلاقا (لا CDN، لا خطوط ويب، لا صور من الإنترنت). الأيقونات SVG مضمّنة أو CSS، لا إيموجي كأيقونة.',
+      '2) <html lang="ar" dir="rtl"> مع <meta name="viewport" content="width=device-width, initial-scale=1">.',
+      '3) الأرقام لاتينية (0-9) دائما، واسم العملة كلمة (درهم، ريال، دولار). ممنوع رموز العملة والمحارف النادرة لأن الخط قد لا يحتويها فتظهر مربعات.',
+      '4) احفظ البيانات في localStorage عند الحاجة مع قيمة ابتدائية، وكل النصوص الظاهرة بالعربية الفصحى، ولا تستخدم alert ولا prompt.',
+      '',
+      'نظام التصميم الذي يجب أن تلتزم به (هذا ما يفرّق تطبيقا جيدا عن نموذج أولي):',
+      '- الخط: font-family:"Noto Naskh Arabic","Segoe UI",Tahoma,system-ui,sans-serif؛ عناوين 22-28px بوزن 700، نص 15-16px، تسميات 12-13px بلون أهدأ.',
+      '- المسافات على مقياس 4: استخدم 8/12/16/20/24/32 فقط، وحشوة الصفحة 16-20px.',
+      '- الحواف: بطاقات 18px، أزرار 14px، حقول 12px. ظل ناعم واحد: 0 8px 24px rgba(0,0,0,.28).',
+      '- الألوان: خلفية متدرجة هادئة، سطح البطاقة أفتح قليلا من الخلفية، لون أساسي واحد للتفاعل، لون ثانوي للنجاح، حدود 1px بلون شبه شفاف. تباين AA على الأقل.',
+      '- التخطيط: رأس ثابت (sticky) فيه العنوان وسطر وصف صغير، محتوى بحد أقصى 560px، وشريط تنقل سفلي ثابت إن كان للتطبيق أكثر من شاشة.',
+      '- الحالات: حالة فارغة أنيقة برسم SVG بسيط ونص قصير، وحالة نجاح عند الحفظ، وتعطيل الزر أثناء العمل.',
+      '- اللمس: كل هدف لمس 44px على الأقل، والأزرار الأساسية بعرض كامل.',
+      '- الحركة: انتقالات 150-250ms ease فقط، بلا مبالغة.',
+      '- RTL: text-align:right افتراضيا، واستخدم margin-inline/padding-inline لا left/right.',
+      '',
+      'أعد الكود كاملا داخل كتلة ```html ... ``` فقط، دون أي شرح قبلها أو بعدها، مكتملا حتى </html>.'
     ].join('\n');
   }
 
@@ -229,6 +236,103 @@
     if (mCode) code = extractHtml(mCode[1]);
     if (!looksComplete(code)) code = '';
     return { issues: issues, code: code };
+  }
+
+  function sysEdit() {
+    return [
+      'أنت «مايكل»، مهندس الواجهات في فريق من أربعة وكلاء، وتعمل الآن على تطبيق موجود بالفعل.',
+      'ستستلم: كود التطبيق الحالي، وطلبا واحدا من المستخدم.',
+      'نفّذ الطلب فقط. لا تعد تصميم التطبيق، ولا تحذف شاشات أو مزايا لم يطلبها، ولا تغيّر الألوان أو النصوص خارج ما يقتضيه الطلب.',
+      'إن طلب المستخدم حذف عنصر (شريط علوي، زر، قسم) فاحذفه فعليا من HTML وCSS وJavaScript المرتبط به، وأزل أي كود يشير إليه حتى لا يبقى خطأ في وحدة التحكم.',
+      'حافظ على كل القواعد السابقة: ملف واحد، بلا موارد خارجية، أرقام لاتينية، عربية فصحى، تصميم أنيق متسق.',
+      'إن أعطيتك صورة عبر الرمز {{IMG}} فضعها في المكان المناسب كـ src لوسم <img> أو كـ background-image:url({{IMG}}) — انسخ الرمز كما هو حرفيا ولا تغيّره.',
+      'أعد الكود الكامل بعد التعديل داخل كتلة ```html ... ``` فقط، دون أي كلام قبلها أو بعدها، مكتملا حتى </html>.'
+    ].join('\n');
+  }
+
+  function stageEdit(key, brief, code, instruction, opts) {
+    opts = opts || {};
+    var extraNote = opts.imgDataUrl ? '\n\nصورة جاهزة: استخدم الرمز {{IMG}} في المكان المناسب.' : '';
+    return ask(key, [
+      { role: 'system', content: sysEdit() },
+      { role: 'user', content: 'طلب المستخدم:\n' + instruction + extraNote + '\n\nكود التطبيق الحالي:\n```html\n' + code + '\n```' }
+    ], 7000, { signal: opts.signal, onTry: opts.onTry, validate: function (c) { return looksComplete(extractHtml(c)); } })
+      .then(function (res) {
+        var out = extractHtml(res.content);
+        if (!looksComplete(out)) throw new Error('تعديل مايكل غير مكتمل');
+        if (opts.imgDataUrl) out = out.split('{{IMG}}').join(opts.imgDataUrl);
+        return { code: out, model: res.model };
+      });
+  }
+
+  /* ---------------- توليد الصور ---------------- */
+  function downscaleDataUrl(dataUrl, max, quality) {
+    return new Promise(function (resolve) {
+      if (typeof document === 'undefined') { resolve(dataUrl); return; }
+      var img = new Image();
+      img.onload = function () {
+        var w = img.width, h = img.height, k = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement('canvas');
+        c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        try { resolve(c.toDataURL('image/jpeg', quality || 0.82)); }
+        catch (e) { resolve(dataUrl); }
+      };
+      img.onerror = function () { resolve(dataUrl); };
+      img.src = dataUrl;
+    });
+  }
+
+  function genImage(googleKey, prompt, brief) {
+    var style = (brief && brief.style) || {};
+    var full = 'صورة مسطحة نظيفة لتطبيق جوال. ' + prompt +
+      '. أسلوب: رسم متجهي مسطح بسيط، ألوان متناسقة مع ' + (style.primary || '#5b7bff') + ' و' + (style.bg || '#0f172a') +
+      '، إضاءة ناعمة، بلا نص مكتوب داخل الصورة، بلا علامات مائية.';
+    var body = {
+      contents: [{ parts: [{ text: full }] }],
+      generationConfig: { responseModalities: ['IMAGE'] }
+    };
+    return fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=' + encodeURIComponent(googleKey), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null; try { j = JSON.parse(t); } catch (e) {}
+        if (!r.ok || (j && j.error)) {
+          var msg = (j && j.error && j.error.message) || ('HTTP ' + r.status);
+          if (/quota|RESOURCE_EXHAUSTED|exceeded/i.test(msg)) msg = 'حصة توليد الصور منتهية على هذا المفتاح';
+          throw new Error(msg);
+        }
+        var parts = (j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+        var img = null;
+        for (var i = 0; i < parts.length; i++) if (parts[i].inlineData && parts[i].inlineData.data) { img = parts[i].inlineData; break; }
+        if (!img) throw new Error('لم يصل أي صورة من النموذج');
+        var dataUrl = 'data:' + (img.mimeType || 'image/png') + ';base64,' + img.data;
+        return downscaleDataUrl(dataUrl, 768, 0.82).then(function (small) { return { dataUrl: small }; });
+      });
+    });
+  }
+
+  /* رسم بديل أنيق عندما لا تتوفر صورة مولّدة */
+  function svgPlaceholder(prompt, brief) {
+    var style = (brief && brief.style) || {};
+    var a = style.primary || '#5b7bff', b = style.accent || '#22c55e', bg = style.surface || '#1b2540';
+    var h = 0, t = String(prompt || '');
+    for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0;
+    var shapes = '';
+    for (var k = 0; k < 5; k++) {
+      var cx = 40 + ((h >> (k * 3)) % 240);
+      var cy = 40 + ((h >> (k * 5)) % 160);
+      var r = 18 + ((h >> (k * 2)) % 46);
+      shapes += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + (k % 2 ? b : a) + '" opacity="0.28"/>';
+    }
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 320 200">' +
+      '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0" stop-color="' + a + '"/><stop offset="1" stop-color="' + b + '"/></linearGradient></defs>' +
+      '<rect width="320" height="200" fill="' + bg + '"/>' + shapes +
+      '<rect x="70" y="70" width="180" height="60" rx="16" fill="url(#g)" opacity="0.9"/></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
 
   /* ---------------- مراحل مفردة (تستخدمها الصفحة والاختبار) ---------------- */
@@ -453,6 +557,9 @@
     stageReview: stageReview,
     stagePack: stagePack,
     stageFinal: stageFinal,
+    stageEdit: stageEdit,
+    genImage: genImage,
+    svgPlaceholder: svgPlaceholder,
     reportText: reportText,
     AGENTS: AGENTS,
     MODELS: MODELS,
