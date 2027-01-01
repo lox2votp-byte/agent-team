@@ -67,6 +67,14 @@
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
+  /* حجم مقروء: لا نكتب «0 كيلوبايت» أبدا */
+  function sizeText(str) {
+    var kb = String(str || '').length / 1024;
+    if (kb < 1) return 'أقل من كيلوبايت واحد';
+    if (kb < 10) return (Math.round(kb * 10) / 10).toString().replace('.', '٫') + ' كيلوبايت';
+    return Math.round(kb) + ' كيلوبايت';
+  }
+
   /* ---------------- OpenRouter ---------------- */
   /* ---------------- اختيار النموذج ---------------- */
   var MODELS_URL = 'https://openrouter.ai/api/v1/models';
@@ -967,7 +975,7 @@
     }).then(function (m) {
       out.code = m.code;
       status('michael', 'done', 'الكود جاهز (' + Math.round(m.code.length / 1024) + ' كيلوبايت)');
-      say('michael', 'التطبيق جاهز (' + Math.round(m.code.length / 1024) + ' كيلوبايت). الكود في الطي أدناه.', 'code');
+      say('michael', 'التطبيق جاهز: ' + sizeText(m.code) + '. الكود الكامل في الطي أدناه.', 'code');
 
       status('emma', 'work', 'تشغّل التطبيق وتلتقي الأخطاء');
       return testFn(out.code, out.brief).then(function (test) {
@@ -986,7 +994,7 @@
           if (rev.fixed) {
             out.code = rev.code;
             say('emma', 'أصلحت: ' + (rev.issues.length ? rev.issues.join('، ') : 'أخطاء ظهرت في التشغيل') +
-              '. الكود المصحّح جاهز (' + Math.round(rev.code.length / 1024) + ' كيلوبايت).', 'text');
+              '. الكود المصحّح جاهز: ' + sizeText(rev.code) + '.', 'text');
             return testFn(rev.code, out.brief).then(function (t2) {
               out.test2 = t2;
               var left = (t2.errors || []).length;
@@ -1040,6 +1048,7 @@
     runPipeline: runPipeline,
     validateGoogleKey: validateGoogleKey,
     parseBrief: parseBrief,
+    sizeText: sizeText,
     setKeys: setKeys,
     fetchFreeModels: fetchFreeModels,
     preferredModel: preferredModel,
