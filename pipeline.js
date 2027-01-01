@@ -102,6 +102,81 @@
     return next();
   }
 
+  /* ---------------- بث الرد ---------------- */
+  function callModelStream(key, model, messages, maxTokens, onDelta, signal) {
+    var body = { model: model, messages: messages, max_tokens: maxTokens, temperature: 0.35, stream: true };
+    return fetch(ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer ' + key,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': (typeof location !== 'undefined' ? location.origin : 'https://lox2votp-byte.github.io'),
+        'X-Title': 'Agent Team'
+      },
+      body: JSON.stringify(body),
+      signal: signal
+    }).then(function (r) {
+      if (!r.ok) {
+        return r.text().then(function (t) {
+          var j = null; try { j = JSON.parse(t); } catch (e) {}
+          var err = new Error((j && j.error && j.error.message) || ('HTTP ' + r.status));
+          err.status = r.status;
+          throw err;
+        });
+      }
+      var reader = r.body.getReader();
+      var dec = new TextDecoder();
+      var buf = '', content = '';
+      function pump() {
+        return reader.read().then(function (res) {
+          if (res.done) return { content: content, model: model };
+          buf += dec.decode(res.value, { stream: true });
+          var lines = buf.split('\n');
+          buf = lines.pop();
+          for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+            if (!line || line.indexOf('data:') !== 0) continue;
+            var payload = line.slice(5).trim();
+            if (payload === '[DONE]') continue;
+            try {
+              var j = JSON.parse(payload);
+              var d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+              if (d) { content += d; if (onDelta) onDelta(d, content.length); }
+            } catch (e) {}
+          }
+          return pump();
+        });
+      }
+      return pump();
+    });
+  }
+
+  function askStream(key, messages, maxTokens, opts) {
+    opts = opts || {};
+    var models = opts.models || MODELS;
+    var fails = [];
+    var i = 0;
+    function next() {
+      if (i >= models.length) {
+        return Promise.reject(new Error('تعذر الحصول على رد من النماذج المجانية: ' + fails.slice(0, 3).join(' | ')));
+      }
+      var model = models[i++];
+      if (opts.onTry) opts.onTry(model);
+      return callModelStream(key, model, messages, maxTokens, opts.onDelta, opts.signal).then(function (res) {
+        if (opts.validate && !opts.validate(res.content)) {
+          fails.push(model.split('/')[0] + ':رد غير مكتمل');
+          return next();
+        }
+        return res;
+      }).catch(function (e) {
+        if (e && e.name === 'AbortError') throw e;
+        fails.push(model.split('/')[0] + ':' + (e && e.message ? e.message.slice(0, 60) : 'خطأ'));
+        return sleep(500).then(next);
+      });
+    }
+    return next();
+  }
+
   /* ---------------- استخراج ---------------- */
   function extractJson(text) {
     if (!text) return null;
@@ -314,6 +389,43 @@
     });
   }
 
+  /* Pollinations: صور مجانية بلا مفتاح، حدّها صورة كل 45 ثانية لكل شبكة */
+  function genImagePollinations(prompt, brief) {
+    var style = (brief && brief.style) || {};
+    var full = prompt + '. أسلوب: رسم متجهي مسطح بسيط، ألوان متناسقة مع ' + (style.primary || '#5b7bff') +
+      ' و' + (style.bg || '#0f172a') + '، إضاءة ناعمة، بلا نص مكتوب، بلا شعارات أو علامات مائية.';
+    var seed = Math.floor(Math.random() * 100000);
+    var url = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(full) +
+      '?width=768&height=512&seed=' + seed + '&model=flux';
+    function attempt(n) {
+      return fetch(url).then(function (r) {
+        var ct = r.headers.get('content-type') || '';
+        if (!r.ok || ct.indexOf('image') !== 0) {
+          return r.text().then(function (t) {
+            var wait = 45;
+            var m = /Retry after (\d+)s/i.exec(t) || /retry_after[^0-9]*(\d+)/i.exec(t);
+            if (m) wait = parseInt(m[1], 10);
+            if (n > 0 && /FREE_LIMIT|free limit/i.test(t)) {
+              return sleep(Math.min(50, wait + 1) * 1000).then(function () { return attempt(n - 1); });
+            }
+            var msg = /FREE_LIMIT|free limit/i.test(t) ? ('حدّ الصور المجاني: صورة كل 45 ثانية (أعد المحاولة بعد ' + wait + ' ثانية)') : ('رفض الطلب: HTTP ' + r.status);
+            throw new Error(msg);
+          });
+        }
+        return r.blob().then(function (blob) {
+          return new Promise(function (res, rej) {
+            var fr = new FileReader();
+            fr.onload = function () { res(fr.result); };
+            fr.onerror = function () { rej(new Error('تعذر قراءة الصورة')); };
+            fr.readAsDataURL(blob);
+          });
+        }).then(function (dataUrl) { return downscaleDataUrl(dataUrl, 768, 0.85); })
+          .then(function (small) { return { dataUrl: small, route: 'pollinations' }; });
+      });
+    }
+    return attempt(1);
+  }
+
   /* رسم بديل أنيق عندما لا تتوفر صورة مولّدة */
   function svgPlaceholder(prompt, brief) {
     var style = (brief && brief.style) || {};
@@ -352,10 +464,10 @@
 
   function stageCode(key, idea, brief, opts) {
     opts = opts || {};
-    return ask(key, [
+    return askStream(key, [
       { role: 'system', content: sysMichael() },
       { role: 'user', content: 'فكرة المستخدم:\n' + idea + '\n\nموجز جيمس:\n' + JSON.stringify(brief, null, 2) + '\n\nاكتب التطبيق كاملا الآن.' }
-    ], 7000, { signal: opts.signal, onTry: opts.onTry, validate: function (c) { return looksComplete(extractHtml(c)); } })
+    ], 7000, { signal: opts.signal, onTry: opts.onTry, onDelta: opts.onDelta, validate: function (c) { return looksComplete(extractHtml(c)); } })
       .then(function (res) {
         var code = extractHtml(res.content);
         if (!looksComplete(code)) throw new Error('كود مايكل غير مكتمل');
@@ -501,7 +613,7 @@
       if (opts.onBrief) opts.onBrief(brief);
 
       status('michael', 'work', 'يكتب كود التطبيق');
-      return stageCode(key, idea, brief, { signal: signal, onTry: onTry });
+      return stageCode(key, idea, brief, { signal: signal, onTry: onTry, onDelta: opts.onCodeDelta });
     }).then(function (m) {
       out.code = m.code;
       status('michael', 'done', 'الكود جاهز (' + Math.round(m.code.length / 1024) + ' كيلوبايت)');
@@ -512,7 +624,13 @@
         out.test = test;
         var rep = reportText(test);
         say('emma', 'شغّلت التطبيق في إطار اختبار حقيقي داخل المتصفح.\n' + rep.text, 'text');
-        status('emma', 'work', (rep.errors.length || rep.failed.length) ? 'تصلح ما وجدته' : 'تراجع الكود');
+        if (!rep.errors.length && !rep.failed.length) {
+          status('emma', 'done', 'الاختبار ناجح');
+          say('emma', 'لا أخطاء في وحدة التحكم، وكل الفحوص ناجحة، فلا حاجة لجولة إصلاح.\nملاحظة صريحة: أتحقق من أخطاء JavaScript ومن تباين الألوان ومن أساسيات الصفحة؛ لا أحكم على جمال التصميم ولا على دقة المحتوى.', 'text');
+          out.emma = { issues: [], fixed: false };
+          return;
+        }
+        status('emma', 'work', 'تصلح ما وجدته');
         return stageReview(key, out.brief, out.code, rep.text, { signal: signal, onTry: onTry }).then(function (rev) {
           out.emma = { issues: rev.issues, fixed: rev.fixed };
           if (rev.fixed) {
@@ -559,6 +677,8 @@
     stageFinal: stageFinal,
     stageEdit: stageEdit,
     genImage: genImage,
+    genImagePollinations: genImagePollinations,
+    callModelStream: callModelStream,
     svgPlaceholder: svgPlaceholder,
     reportText: reportText,
     AGENTS: AGENTS,
