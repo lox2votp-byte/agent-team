@@ -180,7 +180,7 @@
       '- الحركة: انتقالات 150-250ms ease فقط، بلا مبالغة.',
       '- RTL: text-align:right افتراضيا، واستخدم margin-inline/padding-inline لا left/right.',
       '',
-      'اجعل التطبيق مركزا: من 250 إلى 450 سطرا، بلا تكرار ولا تعليقات طويلة، وبكل التفاصيل التي تجعله يبدو منتجا حقيقيا.',
+      'اجعل التطبيق مركزا: من 180 إلى 300 سطرا فقط، بلا تكرار ولا تعليقات، وبكل ما يجعله يبدو منتجا حقيقيا.',
       'أعد الكود كاملا داخل كتلة ```html ... ``` فقط، دون أي شرح قبلها أو بعدها، مكتملا حتى </html>.'
     ].join('\n');
   }
@@ -355,7 +355,7 @@
     return ask(key, [
       { role: 'system', content: sysMichael() },
       { role: 'user', content: 'فكرة المستخدم:\n' + idea + '\n\nموجز جيمس:\n' + JSON.stringify(brief, null, 2) + '\n\nاكتب التطبيق كاملا الآن.' }
-    ], 9000, { signal: opts.signal, onTry: opts.onTry, validate: function (c) { return looksComplete(extractHtml(c)); } })
+    ], 7000, { signal: opts.signal, onTry: opts.onTry, validate: function (c) { return looksComplete(extractHtml(c)); } })
       .then(function (res) {
         var code = extractHtml(res.content);
         if (!looksComplete(code)) throw new Error('كود مايكل غير مكتمل');
