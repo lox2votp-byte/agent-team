@@ -406,8 +406,8 @@
   function refreshKeyUI() {
     $('keyState').hidden = !KEY;
     $('gkeyState').hidden = !GKEY;
-    $('chipKey').textContent = KEY ? 'مفتاح جاهز' : 'لا مفتاح';
-    $('chipKey').style.opacity = KEY ? '1' : '.6';
+    $('chipKey').textContent = KEY ? 'مفتاح جاهز' : 'بدون مفتاح';
+    $('chipKey').style.opacity = KEY ? '1' : '.75';
   }
 
   /* ---------------- الإقلاع ---------------- */
@@ -431,9 +431,14 @@
   });
   $('btnClearGKey').addEventListener('click', function () { GKEY = null; refreshKeyUI(); toast('مُسح مفتاح الصور.'); });
   $('btnEnterChat').addEventListener('click', function () {
-    if (!KEY) { toast('احفظ مفتاح OpenRouter أولا.', true); return; }
+    if (!KEY) { toast('احفظ مفتاح OpenRouter أولا، أو ادخل بدون مفتاح.', true); return; }
     show('chat');
     setNote('جاهز. اكتب فكرة تطبيقك في سطر أو سطرين.');
+  });
+  $('btnNoKey').addEventListener('click', function () {
+    KEY = null; refreshKeyUI();
+    show('chat');
+    setNote('الوضع بلا مفتاح: Pollinations المجاني، حتى 30 ردا في اليوم.');
   });
   $('btnSettings').addEventListener('click', function () { show('key'); });
 
