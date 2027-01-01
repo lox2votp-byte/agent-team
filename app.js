@@ -13,6 +13,9 @@
   }
 
   var S = { brief: null, code: null, pack: null, version: 0, busy: false };
+  var MODELS = [];          /* قائمة النماذج المجانية الحية */
+  var MODEL = null;         /* النموذج المختار لهذه الجلسة */
+  var VALIDATED = false;
   var typings = {};
 
   /* ---------------- الشاشات ---------------- */
@@ -407,26 +410,121 @@
     if (!b) setTimeout(function () { $('input').focus(); }, 60);
   }
 
+
+  function shortModel(id) {
+    if (!id) return '';
+    return id.replace(/:free$/, '').split('/').pop();
+  }
+
+  function showKeyErr(msg) {
+    var el = $('keyErr');
+    if (!msg) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false;
+    el.textContent = msg;
+  }
+
+  function setModelChip() {
+    var c = $('chipKey');
+    if (MODEL) {
+      c.textContent = shortModel(MODEL);
+      c.className = 'chip model';
+      c.title = MODEL;
+    } else if (KEY) {
+      c.textContent = 'مفتاح جاهز';
+      c.className = 'chip';
+    } else if (GKEY) {
+      c.textContent = 'Google';
+      c.className = 'chip';
+    } else {
+      c.textContent = 'بدون مفتاح';
+      c.className = 'chip';
+    }
+  }
+
+  function loadModels() {
+    if (MODELS.length) return Promise.resolve(MODELS);
+    return Pipeline.fetchFreeModels().then(function (list) {
+      MODELS = list;
+      var sel = $('modelSel');
+      sel.innerHTML = '';
+      list.forEach(function (m) {
+        var o = document.createElement('option');
+        o.value = m.id;
+        o.textContent = m.name + ' — ' + (m.ctx >= 1000 ? Math.round(m.ctx / 1000) + 'k' : m.ctx) + ' سياق';
+        sel.appendChild(o);
+      });
+      if (!MODEL) MODEL = Pipeline.preferredModel(list);
+      if (MODEL) sel.value = MODEL;
+      Pipeline.setModel(MODEL);
+      $('modelInfo').textContent = list.length + ' نموذجا مجانيا متاحا الآن. النموذج المختار يُستخدم لكل الوكلاء.';
+      return list;
+    }).catch(function (e) {
+      $('modelInfo').textContent = 'تعذّر تحميل قائمة النماذج: ' + (e && e.message ? e.message : 'خطأ شبكة');
+      return [];
+    });
+  }
+
+  function verifyKey() {
+    if (!KEY) { showKeyErr('ضع مفتاح OpenRouter أولا.'); return Promise.resolve(false); }
+    $('btnSaveKey').disabled = true;
+    $('btnEnterChat').disabled = true;
+    showKeyErr('');
+    $('keyState').hidden = true;
+    var old = $('modelInfo').textContent;
+    $('modelInfo').textContent = 'جاري التحقق من المفتاح والنموذج…';
+    return loadModels().then(function () {
+      if (!MODEL) { $('modelInfo').textContent = old; $('btnSaveKey').disabled = false; $('btnEnterChat').disabled = false; showKeyErr('لا يوجد نموذج مجاني متاح الآن في القائمة.'); return false; }
+      return Pipeline.validateKey(KEY, MODEL).then(function (res) {
+        $('btnSaveKey').disabled = false;
+        $('btnEnterChat').disabled = false;
+        if (res.ok) {
+          VALIDATED = true;
+          $('modelInfo').textContent = 'تم التحقق: ' + shortModel(MODEL) + ' يعمل (رد في ' + Math.round((res.ms || 0) / 100) / 10 + ' ثانية).';
+          $('keyState').hidden = false;
+          showKeyErr('');
+          setModelChip();
+          return true;
+        }
+        VALIDATED = false;
+        $('modelInfo').textContent = old;
+        showKeyErr(res.message);
+        setModelChip();
+        return false;
+      });
+    });
+  }
+
   /* ---------------- المفاتيح ---------------- */
   function refreshKeyUI() {
     Pipeline.setKeys({ openrouter: KEY, gemini: GKEY });
-    $('keyState').hidden = !KEY;
+    Pipeline.setModel(MODEL);
+    $('keyState').hidden = !(KEY && VALIDATED);
     $('gkeyState').hidden = !GKEY;
-    $('chipKey').textContent = KEY ? 'OpenRouter' : (GKEY ? 'Google' : 'بدون مفتاح');
-    $('chipKey').style.opacity = KEY ? '1' : '.75';
+    setModelChip();
+    $('chipKey').style.opacity = (KEY || GKEY) ? '1' : '.75';
   }
 
   /* ---------------- الإقلاع ---------------- */
   renderTeam();
   refreshKeyUI();
 
-  $('btnStart').addEventListener('click', function () { show('key'); });
+  $('btnStart').addEventListener('click', function () { show('key'); loadModels(); });
   $('btnBack').addEventListener('click', function () { show('welcome'); });
   $('btnSaveKey').addEventListener('click', function () {
     var v = $('key').value.trim();
-    if (!/^sk-or-[A-Za-z0-9_\-]+$/.test(v)) { toast('هذا لا يبدو مفتاح OpenRouter (يبدأ بـ sk-or-).', true); return; }
-    KEY = v; $('key').value = ''; refreshKeyUI();
-    toast('تم حفظ المفتاح في هذه الجلسة.');
+    if (!/^sk-or-[A-Za-z0-9_\-]+$/.test(v)) { showKeyErr('هذا لا يبدو مفتاح OpenRouter (يبدأ بـ sk-or-).'); return; }
+    KEY = v; refreshKeyUI();
+    verifyKey().then(function (ok) {
+      if (ok) { $('key').value = ''; toast('تم التحقق من المفتاح. يمكنك الدخول.'); }
+    });
+  });
+
+  $('modelSel').addEventListener('change', function () {
+    MODEL = this.value || null;
+    Pipeline.setModel(MODEL);
+    VALIDATED = false;
+    refreshKeyUI();
+    if (KEY) verifyKey();
   });
   $('btnClearKey').addEventListener('click', function () { KEY = null; refreshKeyUI(); toast('مُسح المفتاح من الذاكرة.'); });
   $('btnSaveGKey').addEventListener('click', function () {
@@ -437,12 +535,13 @@
   });
   $('btnClearGKey').addEventListener('click', function () { GKEY = null; refreshKeyUI(); toast('مُسح مفتاح الصور.'); });
   $('btnEnterChat').addEventListener('click', function () {
+    if (KEY && !VALIDATED) { showKeyErr('لم يتم التحقق من المفتاح بعد. اضغط «حفظ المفتاح» أولا.'); return; }
     if (!KEY && !GKEY) { toast('احفظ مفتاح OpenRouter، أو مفتاح Google، أو ادخل بدون مفتاح.', true); return; }
     show('chat');
     setNote('جاهز. اكتب فكرة تطبيقك في سطر أو سطرين.');
   });
   $('btnNoKey').addEventListener('click', function () {
-    KEY = null; refreshKeyUI();
+    KEY = null; MODEL = null; VALIDATED = false; Pipeline.setModel(null); refreshKeyUI();
     show('chat');
     setNote('الوضع بلا مفتاح: Pollinations المجاني، حتى 30 ردا في اليوم.');
   });
