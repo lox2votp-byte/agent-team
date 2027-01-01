@@ -49,6 +49,17 @@
     setTimeout(function () { f.scrollTop = f.scrollHeight; }, 40);
   }
 
+  /* تنسيق بسيط آمن: نجوم للخط العريض، شرطات للنقاط، بلا HTML من الخارج */
+  function richText(t) {
+    var s = String(t == null ? '' : t);
+    s = s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+    s = s.replace(/^\s*#{1,6}\s*/gm, '');
+    s = s.replace(/^\s*[-*]\s+/gm, '• ');
+    return s;
+  }
+
   function addMsg(m) {
     var wrap = document.createElement('div');
     var isUser = m.agent === 'user';
@@ -66,7 +77,7 @@
     body.appendChild(who);
     var bub = document.createElement('div');
     bub.className = 'bubble';
-    bub.textContent = m.text;
+    bub.innerHTML = richText(m.text);
     if (m.kind === 'note') { bub.className = 'bubble note'; }
     if (m.detail) {
       var dRaw = document.createElement('details');
@@ -645,6 +656,8 @@
       setNote('يمكنك الآن طلب تعديل: «احذف الشريط العلوي»، «غيّر الألوان»…');
       window.__runState = 'done';
     },
+    addMsg: addMsg,
+    richText: richText,
     state: function () { return { version: S.version, hasCode: !!S.code, pack: S.pack, busy: S.busy }; }
   };
 })();
