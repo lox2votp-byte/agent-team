@@ -127,7 +127,7 @@
 
   function callModelStream(key, model, messages, maxTokens, onDelta, signal) {
     /* البث متاح مع OpenRouter؛ غيره يعيد الرد كاملا في دفعة واحدة */
-    if (providerName() !== 'openrouter') {
+    if (providerName() === 'gemini') {
       return callModel(key, model, messages, maxTokens, signal).then(function (res) {
         if (onDelta) onDelta(res.content, res.content.length);
         return res;
@@ -509,15 +509,23 @@
 
   function stageCode(key, idea, brief, opts) {
     opts = opts || {};
-    return askStream(key, [
+    var messages = [
       { role: 'system', content: sysMichael() },
       { role: 'user', content: 'فكرة المستخدم:\n' + idea + '\n\nموجز جيمس:\n' + JSON.stringify(brief, null, 2) + '\n\nاكتب التطبيق كاملا الآن.' }
-    ], 7000, { signal: opts.signal, onTry: opts.onTry, onDelta: opts.onDelta, validate: function (c) { return looksComplete(extractHtml(c)); } })
-      .then(function (res) {
-        var code = extractHtml(res.content);
-        if (!looksComplete(code)) throw new Error('كود مايكل غير مكتمل');
-        return { code: code, model: res.model };
-      });
+    ];
+    function once(extra) {
+      var msgs = extra ? messages.concat([{ role: 'user', content: extra }]) : messages;
+      return askStream(key, msgs, 7000, { signal: opts.signal, onTry: opts.onTry, onDelta: opts.onDelta, validate: function (c) { return looksComplete(extractHtml(c)); } })
+        .then(function (res) {
+          var code = extractHtml(res.content);
+          if (!looksComplete(code)) throw new Error('كود مايكل غير مكتمل');
+          return { code: code, model: res.model };
+        });
+    }
+    return once().catch(function (e) {
+      if (providerName() === 'openrouter' || (e && e.name === 'AbortError')) throw e;
+      return once('ردك السابق كان ناقصا أو لم يصل. أعد الآن الكود كاملا من <!DOCTYPE html> حتى </html>، دون أي كلام قبله أو بعده.');
+    });
   }
 
   function reportText(test) {
