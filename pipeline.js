@@ -80,7 +80,7 @@
       else user.push(m.content);
     });
     var text = (sys.length ? ('تعليمات النظام:\n' + sys.join('\n') + '\n\n') : '') + user.join('\n\n');
-    return { contents: [{ role: 'user', parts: [{ text: text }] }], generationConfig: { maxOutputTokens: maxTokens, temperature: 0.35 } };
+    return { contents: [{ role: 'user', parts: [{ text: text }] }], generationConfig: { maxOutputTokens: maxTokens, temperature: 0.35, thinkingConfig: { thinkingBudget: 0 } } };
   }
   function geminiParse(j) {
     var parts = (j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
