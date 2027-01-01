@@ -43,6 +43,10 @@
         <button class="ghost" id="btnClearKey" type="button">مسح</button>
       </div>
       <div class="keystate" id="keyState" hidden><i></i><span>المفتاح محفوظ في هذه الجلسة</span></div>
+      <label class="fld" for="modelSel">النموذج (كل النماذج المجانية من OpenRouter)</label>
+      <select id="modelSel"><option value="">جاري تحميل القائمة…</option></select>
+      <p class="hint" id="modelInfo">تُجلب القائمة الحية من OpenRouter، وتُستخدم لكل الوكلاء الأربعة.</p>
+      <div class="keyerr" id="keyErr" hidden></div>
       <p class="hint">لا تملك مفتاحا؟ أنشئ واحدا مجانا من <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>. الفريق يستخدم نماذج مجانية فقط، فالمفتاح المجاني يكفي.</p>
       <button class="go" id="btnEnterChat" type="button">الدخول بالمفتاح</button>
     </details>
