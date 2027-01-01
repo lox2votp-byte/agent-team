@@ -40,7 +40,8 @@
       model: model,
       messages: messages,
       max_tokens: maxTokens,
-      temperature: 0.35
+      temperature: 0.35,
+      reasoning: { enabled: false }
     };
     return fetch(ENDPOINT, {
       method: 'POST',
@@ -282,7 +283,14 @@
         var s = line.replace(/^\s*[-*•]\s*/, '').trim();
         if (/^[-*•]/.test(line.trim()) && s) issues.push(s);
       });
-      if (!issues.length || /^لا شيء\s*$/.test(text.trim())) {
+      /* نتائج الفحص الحقيقي تسبق رأي النموذج: إن ظهر خطأ فعلي نصلح دائما */
+      var fromTest = String(report || '').split('\n').filter(function (l) { return /^- /.test(l.trim()); })
+        .map(function (l) { return l.trim().slice(2).trim(); })
+        .filter(function (l) { return l && !/^فحوص ثابتة/.test(l); });
+      var real = fromTest.filter(function (l) { return !/^فحوص ثابتة/.test(l); });
+      if (real.length) {
+        issues = real.concat(issues).slice(0, 6);
+      } else if (!issues.length || /^لا شيء\s*$/.test(text.trim())) {
         return { issues: [], code: '', fixed: false, model: res.model };
       }
       issues = issues.slice(0, 6);
