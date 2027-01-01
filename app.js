@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  window.__build = 'b6';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
+  window.__build = 'b7';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
   var KEY = null;          /* ذاكرة الجلسة فقط */
   var GKEY = null;
   var LS_GKEY = 'agent-team.google-key';
@@ -99,6 +99,32 @@
     scrollEnd();
     return wrap;
   }
+
+  var live = {};
+  function livePaint(agent, text) {
+    if (!live[agent]) {
+      clearTyping(agent);
+      live[agent] = addMsg({ agent: agent, text: '' });
+      var b0 = live[agent].querySelector('.bubble');
+      if (b0) b0.className = 'bubble live';
+      if (window.__perf && !window.__perf.firstVisibleMs) {
+        window.__perf.firstVisibleMs = Math.round(performance.now() - window.__perf.t0);
+      }
+    }
+    var bub = live[agent].querySelector('.bubble');
+    if (bub) bub.innerHTML = richText(text) + '<span class="caret"></span>';
+    scrollEnd();
+  }
+  function liveDone(agent, text) {
+    if (!live[agent]) { livePaint(agent, text); }
+    var w = live[agent];
+    if (!w) return;
+    var bub = w.querySelector('.bubble');
+    if (bub) { bub.className = 'bubble'; bub.innerHTML = richText(text); }
+    delete live[agent];
+    scrollEnd();
+  }
+  function clearLive(agent) { if (live[agent]) { live[agent].remove(); delete live[agent]; } }
 
   function addTyping(agentId) {
     if (typings[agentId]) return;
@@ -323,6 +349,7 @@
 
   function submitIdea(text) {
     S.busy = true; setBusy(true);
+    window.__perf = { t0: performance.now(), firstVisibleMs: null, doneMs: null };
     addMsg({ agent: 'user', text: text });
     setNote('جيمس يقرأ رسالتك…');
     addTyping('james');
@@ -352,14 +379,19 @@
   /* ---------------- البناء الأول ---------------- */
   function startBuild(idea) {
     S.busy = true; setBusy(true);
+    window.__perf = window.__perf || { t0: performance.now(), firstVisibleMs: null, doneMs: null };
+    if (!window.__perf.firstVisibleMs) window.__perf.t0 = performance.now();
     setNote('الفريق يعمل الآن… اترك الصفحة مفتوحة.');
     Pipeline.runPipeline({
       idea: idea, key: KEY, noEcho: true,
       onStatus: function (agent, st) {
         if (st === 'work') addTyping(agent); else clearTyping(agent);
       },
+      onToken: function (agent, text, final) {
+        if (final) liveDone(agent, text); else livePaint(agent, text);
+      },
       onMessage: function (m) {
-        if (m.agent !== 'user') clearTyping(m.agent);
+        if (m.agent !== 'user') { clearTyping(m.agent); if (live[m.agent]) clearLive(m.agent); }
         addMsg({ agent: m.agent, text: m.text, kind: m.kind, code: (m.agent === 'michael' ? S.pendingCode : null) });
         if (m.agent === 'michael' && m.kind === 'code') { /* الكود يأتي في البطاقة */ }
       },
@@ -376,6 +408,7 @@
       window.__lastRun = { code: out.code, brief: out.brief, pack: out.pack, version: 1, emma: out.emma || null, test: out.test || null, test2: out.test2 || null };
       setNote('يمكنك الآن طلب تعديل: «احذف الشريط العلوي»، «غيّر الألوان»، «أضف زر مشاركة»…');
       setBusy(false);
+      if (window.__perf) window.__perf.doneMs = Math.round(performance.now() - window.__perf.t0);
       window.__runState = 'done';
     }).catch(function (e) {
       clearAllTyping();
@@ -584,7 +617,12 @@
     if (!/^sk-or-[A-Za-z0-9_\-]+$/.test(v)) { showKeyErr('هذا لا يبدو مفتاح OpenRouter (يبدأ بـ sk-or-).'); return; }
     KEY = v; refreshKeyUI();
     verifyKey().then(function (ok) {
-      if (ok) { $('key').value = ''; toast('تم التحقق من المفتاح. يمكنك الدخول.'); }
+      if (ok) {
+        $('key').value = '';
+        refreshKeyUI();
+        show('chat');
+        setNote('جاهز. اكتب فكرة تطبيقك في سطر أو سطرين.');
+      }
     });
   });
 
@@ -597,12 +635,27 @@
   });
   $('btnClearKey').addEventListener('click', function () { KEY = null; refreshKeyUI(); toast('مُسح المفتاح من الذاكرة.'); });
   $('btnSaveGKey').addEventListener('click', function () {
+    var btn = this;
     var v = $('gkey').value.trim();
-    if (v && !/^[A-Za-z0-9._\-]{20,}$/.test(v)) { toast('هذا لا يبدو مفتاح Google AI Studio صالحا.', true); return; }
-    GKEY = v || null;
-    try { if (v) localStorage.setItem(LS_GKEY, v); else localStorage.removeItem(LS_GKEY); } catch (e) {}
-    $('gkey').value = ''; refreshKeyUI();
-    toast(v ? 'حُفظ المفتاح على هذا الجهاز فقط.' : 'لا مفتاح Google.');
+    if (!v) { toast('اكتب مفتاح Google أولا.', true); return; }
+    if (!/^[A-Za-z0-9._\-]{20,}$/.test(v)) { toast('هذا لا يبدو مفتاح Google AI Studio صالحا.', true); return; }
+    btn.disabled = true;
+    var info = $('keylessHint'); var old = info ? info.textContent : '';
+    if (info) info.textContent = 'جاري التحقق من مفتاح Google…';
+    Pipeline.validateGoogleKey(v).then(function (res) {
+      btn.disabled = false;
+      if (!res.ok) {
+        if (info) info.textContent = old;
+        toast(res.message, true);
+        return;
+      }
+      GKEY = v;
+      try { localStorage.setItem(LS_GKEY, v); } catch (e) {}
+      $('gkey').value = '';
+      refreshKeyUI();
+      show('chat');
+      setNote('جاهز. اكتب فكرة تطبيقك في سطر أو سطرين. (النص عبر مفتاح Google المحفوظ على جهازك، والصور عبر Pollinations المجاني.)');
+    });
   });
   $('btnClearGKey').addEventListener('click', function () {
     GKEY = null;
