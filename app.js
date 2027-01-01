@@ -404,9 +404,10 @@
 
   /* ---------------- المفاتيح ---------------- */
   function refreshKeyUI() {
+    Pipeline.setKeys({ openrouter: KEY, gemini: GKEY });
     $('keyState').hidden = !KEY;
     $('gkeyState').hidden = !GKEY;
-    $('chipKey').textContent = KEY ? 'مفتاح جاهز' : 'بدون مفتاح';
+    $('chipKey').textContent = KEY ? 'OpenRouter' : (GKEY ? 'Google' : 'بدون مفتاح');
     $('chipKey').style.opacity = KEY ? '1' : '.75';
   }
 
@@ -431,7 +432,7 @@
   });
   $('btnClearGKey').addEventListener('click', function () { GKEY = null; refreshKeyUI(); toast('مُسح مفتاح الصور.'); });
   $('btnEnterChat').addEventListener('click', function () {
-    if (!KEY) { toast('احفظ مفتاح OpenRouter أولا، أو ادخل بدون مفتاح.', true); return; }
+    if (!KEY && !GKEY) { toast('احفظ مفتاح OpenRouter، أو مفتاح Google، أو ادخل بدون مفتاح.', true); return; }
     show('chat');
     setNote('جاهز. اكتب فكرة تطبيقك في سطر أو سطرين.');
   });
