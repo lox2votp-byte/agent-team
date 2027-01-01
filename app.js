@@ -283,7 +283,6 @@
   /* ---------------- البناء الأول ---------------- */
   function startBuild(idea) {
     S.busy = true; setBusy(true);
-    addMsg({ agent: 'user', text: idea });
     setNote('الفريق يعمل الآن… اترك الصفحة مفتوحة.');
     Pipeline.runPipeline({
       idea: idea, key: KEY,
@@ -449,6 +448,7 @@
   window.__injectShim = injectShim;
   window.__app = {
     setKeys: function (k, g) { KEY = k || null; GKEY = g || null; refreshKeyUI(); },
+    seed: function (o) { S.brief = o.brief; S.code = o.code; S.pack = o.pack; S.version = o.version || 1; show('chat'); },
     state: function () { return { version: S.version, hasCode: !!S.code, pack: S.pack, busy: S.busy }; }
   };
 })();
