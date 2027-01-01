@@ -40,8 +40,7 @@
       model: model,
       messages: messages,
       max_tokens: maxTokens,
-      temperature: 0.35,
-      reasoning: { enabled: false }
+      temperature: 0.35
     };
     return fetch(ENDPOINT, {
       method: 'POST',
@@ -381,7 +380,7 @@
       { role: 'system', content: sysEmmaAnalyze() },
       { role: 'user', content: 'الموجز:\n' + JSON.stringify(brief, null, 2) + '\n\nنتائج الفحص الآلي:\n' + report + '\n\nكود التطبيق:\n```html\n' + code + '\n```' }
     ];
-    return ask(key, analyze, 900, { signal: opts.signal, onTry: opts.onTry }).then(function (res) {
+    return ask(key, analyze, 2500, { signal: opts.signal, onTry: opts.onTry }).then(function (res) {
       var text = String(res.content || '');
       var issues = [];
       text.split('\n').forEach(function (line) {
