@@ -322,6 +322,15 @@
     if (CHOSEN) chain = [CHOSEN].concat(MODELS.filter(function (m) { return m !== CHOSEN; }));
     return chain;
   }
+  var DEAD = {};          /* نموذج فشل فشلا قاطعا (حصة يومية، مفتاح) → نتخطاه 30 دقيقة */
+  function deadKey(prov, model) { return prov + '/' + model; }
+  function isDead(prov, model) {
+    var t = DEAD[deadKey(prov, model)];
+    if (!t) return false;
+    if (Date.now() - t > 30 * 60 * 1000) { delete DEAD[deadKey(prov, model)]; return false; }
+    return true;
+  }
+
   function attemptList() {
     var list = [], provs = [];
     if (CFG.openrouter) provs.push('openrouter');
@@ -332,7 +341,8 @@
       else if (p === 'gemini') GEMINI_CHAIN.forEach(function (m) { list.push({ prov: p, model: m }); });
       else list.push({ prov: p, model: POLL_MODEL });
     });
-    return list.slice(0, 10);
+    var alive = list.filter(function (a) { return !isDead(a.prov, a.model); });
+    return (alive.length ? alive : list).slice(0, 10);
   }
   function countAr(n) {
     if (n === 1) return 'مسار واحد';
@@ -374,6 +384,7 @@
           var wait = retryAfterMs(e.raw) || (700 * tries + 300);
           return sleep(wait).then(function () { return attempt(att, tries + 1); });
         }
+        if (e && (e.dailyQuota || e.status === 401 || e.status === 403 || e.status === 404)) DEAD[deadKey(att.prov, att.model)] = Date.now();
         fails.push({ ar: (e && e.message) || 'خطأ', raw: e && e.raw, where: (PROVIDER_AR[att.prov] || att.prov) + ' / ' + att.model });
         return null;
       });
