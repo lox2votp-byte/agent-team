@@ -303,18 +303,19 @@
   }
 
   function chunkedDigest(sections) {
+    /* وفق مواصفة APK Signature Scheme v2: الملف كله يُقسَّم إلى مقاطع 1MB متصلة،
+       ثم تُدمج بصمات المقاطع. (النسخة القديمة كانت تقسم كل قسم على حدة فتنتج بصمة
+       لا يقبلها أندرويد.) */
     var CHUNK = 1048576;
+    var all = concat(sections);
     var jobs = [];
-    for (var i = 0; i < sections.length; i++) {
-      var sec = sections[i];
-      for (var p = 0; p < sec.length; p += CHUNK) {
-        var c = sec.subarray(p, Math.min(p + CHUNK, sec.length));
-        var buf = new Uint8Array(5 + c.length);
-        buf[0] = 0xa5;
-        new DataView(buf.buffer).setUint32(1, c.length, true);
-        buf.set(c, 5);
-        jobs.push(sha256(buf));
-      }
+    for (var p = 0; p < all.length; p += CHUNK) {
+      var c = all.subarray(p, Math.min(p + CHUNK, all.length));
+      var buf = new Uint8Array(5 + c.length);
+      buf[0] = 0xa5;
+      new DataView(buf.buffer).setUint32(1, c.length, true);
+      buf.set(c, 5);
+      jobs.push(sha256(buf));
     }
     return Promise.all(jobs).then(function (digests) {
       var head = new Uint8Array(5);
@@ -324,7 +325,6 @@
     });
   }
 
-  // correct two-pass signer
   function signApk(zip, key, pubKeyDer, certDer) {
     var probe = buildBlock(new Uint8Array(32), new Uint8Array(256), pubKeyDer, certDer);
     var blockLen = probe.block.length;
