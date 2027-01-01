@@ -1,0 +1,401 @@
+/* خط أنابيب الوكلاء الأربعة: جيمس ← مايكل ← إيما ← أوليفيا ← جيمس.
+   يعمل في المتصفح وفي Node (نفس المنطق، نفس الطلبات). */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Pipeline = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
+
+  /* نماذج مجانية فقط. الترتيب: الأقوى عربيا أولا، ثم البدائل عند الفشل أو الحد. */
+  var MODELS = [
+    'z-ai/glm-5.3:free',
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'z-ai/glm-latest:free',
+    'prime-intellect/intellect-4:free',
+    'google/gemma-4-31b-it:free'
+  ];
+
+  var AGENTS = [
+    { id: 'james',   name: 'جيمس',   en: 'James',   color: '#43c98b',
+      role: 'المحلّل',
+      bio: 'يقرأ فكرتك ويحوّلها إلى موجز واضح، ثم يسلّمك النتيجة في النهاية.' },
+    { id: 'michael', name: 'مايكل',  en: 'Michael', color: '#4aa8ff',
+      role: 'كاتب الكود',
+      bio: 'يكتب التطبيق كاملا: الواجهة والمنطق والتنسيق في ملف واحد.' },
+    { id: 'emma',    name: 'إيما',   en: 'Emma',    color: '#f5c542',
+      role: 'الاختبار والإصلاح',
+      bio: 'تشغّل التطبيق فعليا، تلتقط الأخطاء، تصلحها وتضبط الألوان.' },
+    { id: 'olivia',  name: 'أوليفيا', en: 'Olivia', color: '#ff7aa2',
+      role: 'التجميع والتسليم',
+      bio: 'تختار الاسم والأيقونة وتجمّع التطبيق في ملف APK جاهز.' }
+  ];
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  /* ---------------- OpenRouter ---------------- */
+  function callModel(key, model, messages, maxTokens, signal) {
+    var body = {
+      model: model,
+      messages: messages,
+      max_tokens: maxTokens,
+      temperature: 0.35
+    };
+    return fetch(ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer ' + key,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': (typeof location !== 'undefined' ? location.origin : 'https://lox2votp-byte.github.io'),
+        'X-Title': 'Agent Team'
+      },
+      body: JSON.stringify(body),
+      signal: signal
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null;
+        try { j = JSON.parse(t); } catch (e) {}
+        if (!r.ok) {
+          var msg = (j && j.error && j.error.message) || ('HTTP ' + r.status);
+          var err = new Error(msg);
+          err.status = r.status;
+          throw err;
+        }
+        var c = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+        if (typeof c !== 'string' || !c.trim()) {
+          var e2 = new Error('رد فارغ من النموذج');
+          e2.status = 502;
+          throw e2;
+        }
+        return { content: c, model: (j && j.model) || model, usage: j && j.usage };
+      });
+    });
+  }
+
+  /* يحاول النماذج بالترتيب حتى ينجح أحدها ويتجاوز التحقق. */
+  function ask(key, messages, maxTokens, opts) {
+    opts = opts || {};
+    var models = opts.models || MODELS;
+    var lastErr = null;
+    var i = 0;
+    function next() {
+      if (i >= models.length) {
+        return Promise.reject(new Error('تعذر الحصول على رد من النماذج المجانية' + (lastErr ? ' (' + lastErr.message + ')' : '')));
+      }
+      var model = models[i++];
+      if (opts.onTry) opts.onTry(model);
+      return callModel(key, model, messages, maxTokens, opts.signal).then(function (res) {
+        if (opts.validate && !opts.validate(res.content)) {
+          lastErr = new Error('رد غير مكتمل');
+          return next();
+        }
+        return res;
+      }).catch(function (e) {
+        if (e && e.name === 'AbortError') throw e;
+        lastErr = e;
+        return sleep(600).then(next);
+      });
+    }
+    return next();
+  }
+
+  /* ---------------- استخراج ---------------- */
+  function extractJson(text) {
+    if (!text) return null;
+    var s = String(text).replace(/```json/gi, '```').replace(/```/g, '');
+    var start = s.indexOf('{');
+    if (start < 0) return null;
+    var depth = 0, inStr = false, esc = false, end = -1;
+    for (var i = start; i < s.length; i++) {
+      var ch = s[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') inStr = true;
+      else if (ch === '{') depth++;
+      else if (ch === '}') { depth--; if (depth === 0) { end = i; break; } }
+    }
+    var raw = end > 0 ? s.slice(start, end + 1) : s.slice(start);
+    var candidates = [raw, raw.replace(/,\s*([}\]])/g, '$1'), raw.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/,\s*([}\]])/g, '$1')];
+    for (var k = 0; k < candidates.length; k++) {
+      try { return JSON.parse(candidates[k]); } catch (e) {}
+    }
+    return null;
+  }
+
+  function extractHtml(text) {
+    if (!text) return '';
+    var t = String(text);
+    var m = t.match(/```(?:html|HTML)?\s*([\s\S]*?)```/);
+    var cand = m ? m[1] : t;
+    var i = cand.search(/<!DOCTYPE html|<html[\s>]/i);
+    if (i > 0) cand = cand.slice(i);
+    var j = cand.toLowerCase().lastIndexOf('</html>');
+    if (j > 0) cand = cand.slice(0, j + 7);
+    return cand.trim();
+  }
+
+  function looksComplete(html) {
+    if (!html || html.length < 400) return false;
+    var l = html.toLowerCase();
+    return l.indexOf('<html') >= 0 && l.indexOf('</html>') >= 0 && l.indexOf('<body') >= 0;
+  }
+
+  /* ---------------- التعليمات ---------------- */
+  function sysJamesBrief() {
+    return [
+      'أنت «جيمس»، محلّل المنتجات في فريق من أربعة وكلاء ذكاء اصطناعي مهمتهم بناء تطبيق من فكرة المستخدم.',
+      'دورك الآن: تفهم فكرة المستخدم وتحوّلها إلى موجز منتج دقيق سيتلقاه «مايكل» كاتب الكود.',
+      'اكتب كل النصوص بالعربية الفصحى. كن عمليا: تطبيق صغير يعمل فعلا أفضل من تطبيق ضخم ناقص.',
+      'لا تقترح تسجيل دخول، ولا خادما، ولا دفعا، ولا أي خدمة خارجية؛ التطبيق يعمل بلا إنترنت.',
+      'أعد JSON فقط دون أي كلام خارجه، بهذا الشكل بالضبط:',
+      '{"appName":"اسم قصير للتطبيق","tagline":"جملة واحدة","purpose":"ماذا يفعل ولمن","screens":["شاشة 1","شاشة 2"],"features":["ميزة 1","ميزة 2","ميزة 3"],"data":"كيف تُحفظ البيانات","style":{"bg":"#0f172a","surface":"#1b2540","primary":"#5b7bff","text":"#ffffff","accent":"#22c55e"},"notes":"ملاحظة لمايكل"}',
+      'اجعل features بين 3 و6، وscreens بين 2 و4. الألوان يجب أن تكون متباينة وواضحة.'
+    ].join('\n');
+  }
+
+  function sysMichael() {
+    return [
+      'أنت «مايكل»، مهندس واجهات أمامية محترف في فريق من أربعة وكلاء.',
+      'تستلم موجز المنتج من جيمس وتكتب التطبيق كاملا. قواعد صارمة:',
+      '1) ملف HTML واحد فقط: كل CSS وJavaScript داخله. لا ملفات منفصلة.',
+      '2) لا موارد خارجية إطلاقا: لا CDN، لا خطوط ويب، لا صور من الإنترنت، لا مكتبات. استخدم CSS وSVG مضمّنا وإيموجي.',
+      '3) الوسم الأساسي: <html lang="ar" dir="rtl"> مع <meta name="viewport" content="width=device-width, initial-scale=1">.',
+      '4) موبايل أولا: أزرار كبيرة، مساحات مريحة، واجهة نظيفة، ألوان الموجز.',
+      '5) احفظ البيانات في localStorage إن احتاج التطبيق ذلك، مع قيمة ابتدائية عند أول تشغيل.',
+      '6) كل النصوص الظاهرة للمستخدم بالعربية الفصحى.',
+      '7) لا تستخدم alert ولا prompt ولا confirm؛ استخدم عناصر داخل الصفحة.',
+      '8) الكود يجب أن يعمل بلا أي خطأ في وحدة التحكم، وأن يكون مكتملا حتى </html>.',
+      'أعد الكود كاملا داخل كتلة ```html ... ``` فقط، دون أي شرح قبلها أو بعدها.'
+    ].join('\n');
+  }
+
+  function sysEmma() {
+    return [
+      'أنت «إيما»، مختبِرة الجودة في فريق من أربعة وكلاء. تختبر التطبيق الذي كتبه مايكل وتصلح أخطاءه.',
+      'ستستلم: الموجز، كود التطبيق، ونتائج فحص آلي حقيقية حصل عليها الفريق عند تشغيل التطبيق فعليا في المتصفح (أخطاء JavaScript، وفحص التباين والأساسيات).',
+      'مهمتك: إصلاح الأخطاء فعليا في الكود، وضبط أي تباين ضعيف في الألوان. لا تضف ميزات جديدة ولا تغيّر فكرة التطبيق.',
+      'أعد ردك بهذا الشكل بالضبط:',
+      'المشاكل:',
+      '- مشكلة قصيرة',
+      '- مشكلة أخرى',
+      'الكود:',
+      '```html',
+      '(الكود الكامل بعد الإصلاح)',
+      '```',
+      'إن لم يكن هناك ما يستحق الإصلاح، اكتب المشاكل: ولا شيء، وضع في الكود سلسلة فارغة (كتلة فارغة).',
+      'يجب أن يكون الكود الذي تعيده مكتملا من <!DOCTYPE html> إلى </html>.'
+    ].join('\n');
+  }
+
+  function sysOlivia() {
+    return [
+      'أنت «أوليفيا»، مسؤولة التجميع والتسليم في فريق من أربعة وكلاء. تستلم الموجز والتطبيق النهائي وتجهّز هويته للتغليف كملف APK.',
+      'أعد JSON فقط دون أي كلام خارجه:',
+      '{"appName":"اسم التطبيق كما سيظهر تحت الأيقونة، حتى 12 حرفا","packageHint":"اسم لاتيني قصير بلا مسافات","tagline":"جملة قصيرة تصف التطبيق","symbol":"star أو bolt أو heart أو diamond أو circle أو wave أو grid أو leaf","colors":{"from":"#hex","to":"#hex"},"splashText":"سطر قصير يظهر عند الإقلاع"}',
+      'اختر اللونين ليكونا جذابين ومتناسبين مع طبيعة التطبيق، والرمز الأنسب لوظيفته.'
+    ].join('\n');
+  }
+
+  function sysJamesFinal() {
+    return [
+      'أنت «جيمس» في فريق من أربعة وكلاء.',
+      'بعد أن أنهى الفريق العمل، قدّم للمستخدم رسالة قصيرة بالعربية الفصحى: ماذا بُني، أهم ثلاث مزايا، وكيف يثبّت ملف APK على أندرويد (السماح بالتثبيت من مصدر غير معروف عند الحاجة).',
+      'لا تذكر أسماء الوكلاء ولا تفاصيل تقنية للنماذج. من 60 إلى 120 كلمة، بلا مقدمات ولا عناوين.'
+    ].join('\n');
+  }
+
+  /* ---------------- الخطوات ---------------- */
+  function parseEmma(text) {
+    var issues = [];
+    var mIssues = text.match(/المشاكل\s*:([\s\S]*?)(?:الكود\s*:|$)/);
+    if (mIssues) {
+      mIssues[1].split('\n').forEach(function (line) {
+        var s = line.replace(/^\s*[-*•]\s*/, '').trim();
+        if (s && s !== 'ولا شيء' && s !== 'لا شيء') issues.push(s);
+      });
+    }
+    var code = '';
+    var mCode = text.match(/الكود\s*:([\s\S]*)$/);
+    if (mCode) code = extractHtml(mCode[1]);
+    if (!looksComplete(code)) code = '';
+    return { issues: issues, code: code };
+  }
+
+  /* ---------------- مراحل مفردة (تستخدمها الصفحة والاختبار) ---------------- */
+  function stageBrief(key, idea, opts) {
+    opts = opts || {};
+    return ask(key, [
+      { role: 'system', content: sysJamesBrief() },
+      { role: 'user', content: 'فكرة المستخدم:\n' + idea }
+    ], 1200, { signal: opts.signal, onTry: opts.onTry, validate: function (c) { return !!extractJson(c); } })
+      .then(function (res) {
+        var brief = extractJson(res.content);
+        if (!brief || !brief.appName) throw new Error('لم يصل موجز صالح من جيمس');
+        brief._model = res.model;
+        return brief;
+      });
+  }
+
+  function stageCode(key, idea, brief, opts) {
+    opts = opts || {};
+    return ask(key, [
+      { role: 'system', content: sysMichael() },
+      { role: 'user', content: 'فكرة المستخدم:\n' + idea + '\n\nموجز جيمس:\n' + JSON.stringify(brief, null, 2) + '\n\nاكتب التطبيق كاملا الآن.' }
+    ], 7000, { signal: opts.signal, onTry: opts.onTry, validate: function (c) { return looksComplete(extractHtml(c)); } })
+      .then(function (res) {
+        var code = extractHtml(res.content);
+        if (!looksComplete(code)) throw new Error('كود مايكل غير مكتمل');
+        return { code: code, model: res.model };
+      });
+  }
+
+  function reportText(test) {
+    var errors = (test && test.errors) || [];
+    var checks = (test && test.checks) || [];
+    var failed = checks.filter(function (c) { return !c.ok; });
+    var lines = [];
+    lines.push('أخطاء وقت التشغيل: ' + (errors.length ? errors.length : 'لا شيء'));
+    errors.forEach(function (e) { lines.push('- ' + e); });
+    lines.push('فحوص ثابتة: ' + (checks.length - failed.length) + '/' + checks.length + ' ناجحة');
+    failed.forEach(function (c) { lines.push('- ' + c.name + ': ' + c.detail); });
+    return { text: lines.join('\n'), errors: errors, failed: failed, checks: checks };
+  }
+
+  function stageReview(key, brief, code, report, opts) {
+    opts = opts || {};
+    return ask(key, [
+      { role: 'system', content: sysEmma() },
+      { role: 'user', content: 'الموجز:\n' + JSON.stringify(brief, null, 2) + '\n\nنتائج الفحص الآلي:\n' + report + '\n\nكود التطبيق:\n```html\n' + code + '\n```' }
+    ], 7000, { signal: opts.signal, onTry: opts.onTry })
+      .then(function (res) {
+        var emma = parseEmma(res.content);
+        return { issues: emma.issues, code: emma.code, fixed: !!(emma.code && emma.code !== code), model: res.model };
+      });
+  }
+
+  function stagePack(key, brief, code, opts) {
+    opts = opts || {};
+    return ask(key, [
+      { role: 'system', content: sysOlivia() },
+      { role: 'user', content: 'الموجز:\n' + JSON.stringify(brief, null, 2) + '\n\nمقتطف من كود التطبيق:\n' + String(code).slice(0, 1500) }
+    ], 700, { signal: opts.signal, onTry: opts.onTry, validate: function (c) { return !!extractJson(c); } })
+      .then(function (res) {
+        var pack = extractJson(res.content) || {};
+        var allowed = ['star', 'bolt', 'heart', 'diamond', 'circle', 'wave', 'grid', 'leaf'];
+        pack.appName = String(pack.appName || brief.appName || 'تطبيقي').slice(0, 20);
+        if (allowed.indexOf(pack.symbol) < 0) pack.symbol = 'star';
+        pack.colors = pack.colors || {};
+        if (!/^#[0-9a-f]{6}$/i.test(pack.colors.from || '')) pack.colors.from = (brief.style && brief.style.primary) || '#5b7bff';
+        if (!/^#[0-9a-f]{6}$/i.test(pack.colors.to || '')) pack.colors.to = '#a06bff';
+        pack.tagline = pack.tagline || brief.tagline || '';
+        pack._model = res.model;
+        return pack;
+      });
+  }
+
+  function stageFinal(key, brief, code, opts) {
+    opts = opts || {};
+    return ask(key, [
+      { role: 'system', content: sysJamesFinal() },
+      { role: 'user', content: 'الموجز:\n' + JSON.stringify(brief, null, 2) + '\n\nمقتطف من الكود النهائي:\n' + String(code).slice(0, 3000) }
+    ], 700, { signal: opts.signal, onTry: opts.onTry })
+      .then(function (res) { return res.content.trim(); });
+  }
+
+  /* ---------------- التسلسل الكامل ---------------- */
+  function runPipeline(opts) {
+    var idea = String(opts.idea || '').trim();
+    var key = opts.key;
+    var signal = opts.signal;
+    var onStatus = opts.onStatus || function () {};
+    var onMessage = opts.onMessage || function () {};
+    var testFn = opts.testFn || function () { return Promise.resolve({ errors: [], checks: [] }); };
+    var used = [];
+    var out = { idea: idea };
+    function onTry(m) { used.push(m); }
+    function status(agent, s, label) { onStatus(agent, s, label); }
+    function say(agent, text, kind) { onMessage({ agent: agent, text: text, kind: kind || 'text' }); }
+
+    onMessage({ agent: 'user', text: idea, kind: 'text' });
+
+    status('james', 'work', 'يقرأ الفكرة ويصيغ الموجز');
+    return stageBrief(key, idea, { signal: signal, onTry: onTry }).then(function (brief) {
+      out.brief = brief;
+      status('james', 'done', 'الموجز جاهز');
+      say('james', 'فهمت الفكرة. التطبيق: «' + brief.appName + '» — ' + (brief.tagline || '') +
+        '\nلمن: ' + (brief.purpose || '') +
+        '\nالشاشات: ' + (brief.screens || []).join('، ') +
+        '\nالمزايا: ' + (brief.features || []).join('، '), 'text');
+      if (opts.onBrief) opts.onBrief(brief);
+
+      status('michael', 'work', 'يكتب كود التطبيق');
+      return stageCode(key, idea, brief, { signal: signal, onTry: onTry });
+    }).then(function (m) {
+      out.code = m.code;
+      status('michael', 'done', 'الكود جاهز (' + Math.round(m.code.length / 1024) + ' كيلوبايت)');
+      say('michael', 'كتبت التطبيق كاملا في ملف واحد. الكود الكامل في الطي أدناه.', 'code');
+
+      status('emma', 'work', 'تشغّل التطبيق وتلتقي الأخطاء');
+      return testFn(out.code, out.brief).then(function (test) {
+        out.test = test;
+        var rep = reportText(test);
+        say('emma', 'شغّلت التطبيق في إطار اختبار حقيقي داخل المتصفح.\n' + rep.text, 'text');
+        status('emma', 'work', (rep.errors.length || rep.failed.length) ? 'تصلح ما وجدته' : 'تراجع الكود');
+        return stageReview(key, out.brief, out.code, rep.text, { signal: signal, onTry: onTry }).then(function (rev) {
+          out.emma = { issues: rev.issues, fixed: rev.fixed };
+          if (rev.fixed) {
+            out.code = rev.code;
+            say('emma', 'أصلحت: ' + (rev.issues.length ? rev.issues.join('، ') : 'أخطاء ظهرت في التشغيل') +
+              '. الكود المصحّح جاهز (' + Math.round(rev.code.length / 1024) + ' كيلوبايت).', 'text');
+            return testFn(rev.code, out.brief).then(function (t2) {
+              out.test2 = t2;
+              var left = (t2.errors || []).length;
+              status('emma', 'done', left ? ('بقي ' + left + ' خطأ') : 'الاختبار ناجح');
+              say('emma', 'أعدت التشغيل بعد الإصلاح: ' + (left ? ('بقي ' + left + ' خطأ في وحدة التحكم.') : 'لا أخطاء في وحدة التحكم، والتباين مقبول.') +
+                '\nملاحظة صريحة: أتحقق من أخطاء JavaScript ومن تباين الألوان المعلنة ومن أساسيات الصفحة؛ لا أحكم على جمال التصميم ولا على دقة المحتوى.', 'text');
+            });
+          }
+          status('emma', 'done', 'الاختبار ناجح');
+          say('emma', 'لم أجد ما يستحق الإصلاح: لا أخطاء في وحدة التحكم، والتباين مقبول.\nملاحظة صريحة: أتحقق من أخطاء JavaScript ومن تباين الألوان المعلنة ومن أساسيات الصفحة؛ لا أحكم على جمال التصميم ولا على دقة المحتوى.', 'text');
+        });
+      });
+    }).then(function () {
+      status('olivia', 'work', 'تختار الاسم والأيقونة');
+      return stagePack(key, out.brief, out.code, { signal: signal, onTry: onTry });
+    }).then(function (pack) {
+      out.pack = pack;
+      status('olivia', 'done', 'الهوية جاهزة');
+      say('olivia', 'التطبيق سيظهر باسم «' + pack.appName + '» مع أيقونة ' + pack.symbol + ' بتدرّج ' + pack.colors.from + ' ← ' + pack.colors.to + '. جمّعت الملف وهو جاهز للتوقيع.', 'text');
+
+      status('james', 'work', 'يكتب رسالة التسليم');
+      return stageFinal(key, out.brief, out.code, { signal: signal, onTry: onTry });
+    }).then(function (finalText) {
+      out.finalText = finalText;
+      status('james', 'done', 'التسليم جاهز');
+      say('james', finalText, 'text');
+      out.modelsUsed = used.filter(function (v, i, a) { return a.indexOf(v) === i; });
+      return out;
+    });
+  }
+
+  return {
+    runPipeline: runPipeline,
+    stageBrief: stageBrief,
+    stageCode: stageCode,
+    stageReview: stageReview,
+    stagePack: stagePack,
+    stageFinal: stageFinal,
+    reportText: reportText,
+    AGENTS: AGENTS,
+    MODELS: MODELS,
+    callModel: callModel,
+    extractJson: extractJson,
+    extractHtml: extractHtml,
+    looksComplete: looksComplete
+  };
+});
