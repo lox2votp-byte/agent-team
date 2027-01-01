@@ -114,7 +114,6 @@
     ' try{Object.defineProperty(window,"localStorage",{value:mk,configurable:true})}catch(e2){}',
     ' try{Object.defineProperty(window,"sessionStorage",{value:mk,configurable:true})}catch(e3){}',
     '}',
-    '}catch(e){}',
     'try{',
     ' window.addEventListener("error",function(e){parent.postMessage({__t:TAG,type:"error",msg:(e.message||"خطأ")+" (سطر "+(e.lineno||"?")+")"},"*")},true);',
     ' window.addEventListener("unhandledrejection",function(e){parent.postMessage({__t:TAG,type:"error",msg:"وعد مرفوض: "+((e.reason&&e.reason.message)||e.reason)},"*")},true);',
@@ -196,6 +195,16 @@
     var bad = pairs.filter(function (c) { return c < 3; });
     add('تباين الألوان', bad.length === 0,
       pairs.length ? (bad.length ? ('أقل تباين ' + (worst ? worst.c.toFixed(2) : '?') + ':1 في «' + worst.sel + '»') : ('أقل تباين ' + Math.min.apply(null, pairs).toFixed(2) + ':1')) : 'لم أجد أزواج ألوان صريحة لقياسها');
+
+    /* تباين ألوان الموجز */
+    if (brief && brief.style) {
+      var bt = parseColor(brief.style.text || '#ffffff');
+      var bb = parseColor(brief.style.bg || '#0f172a');
+      if (bt && bb) {
+        var bc = contrast(bt, bb);
+        add('تباين النص الأساسي', bc >= 3, 'النسبة ' + bc.toFixed(2) + ':1 بين ' + brief.style.text + ' و' + brief.style.bg);
+      }
+    }
 
     /* عناصر تفاعلية */
     var interactive = (html.match(/<button|<input|<select|<textarea|onclick=/gi) || []).length;
