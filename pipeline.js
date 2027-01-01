@@ -41,6 +41,7 @@
     if (st === 401 || st === 403) return 'المفتاح غير صالح أو منتهي. احفظ مفتاحا صالحا من الإعدادات ثم أعد المحاولة.';
     if (/free-models-per-day|free_daily|free model requests per day/i.test(m)) return 'انتهت حصة النماذج المجانية اليومية لهذا المفتاح كله (50 طلبا)، وكل النماذج المجانية تشترك فيها، فتغيير النموذج لن يفيد. تعود الحصة بعد منتصف الليل بتوقيت UTC.';
     if (keyless && (st === 402 || /FREE_LIMIT|free limit|quota|exceeded|RESOURCE_EXHAUSTED/i.test(m))) return 'انتهت الحصة المجانية لهذه الشبكة اليوم. احفظ مفتاح Google أو مفتاح OpenRouter من الإعدادات للمتابعة الآن.';
+    if (/free_tier|per day|daily|requests_per_day/i.test(m) && (st === 429 || /RESOURCE_EXHAUSTED|quota/i.test(m))) return 'انتهت الحصة المجانية اليومية لهذا النموذج في حسابك. جرّب نموذجا آخر، أو احفظ مفتاح OpenRouter من الإعدادات، أو انتظر تجدد الحصة بعد منتصف الليل بتوقيت المحيط الهادئ.';
     if (st === 429 || /RESOURCE_EXHAUSTED|rate.?limit/i.test(m)) return 'الخدمة ترفض الطلبات لكثرة الاستخدام الآن. اضغط «إعادة» بعد نصف دقيقة.';
     if (st === 500 || st === 502 || st === 503 || st === 504 || /high demand|overload|unavailable|try again later|internal error/i.test(m)) return 'خوادم النموذج مشغولة الآن. اضغط «إعادة» بعد نصف دقيقة.';
     if (st === 404) return 'هذا النموذج غير متاح لهذا الحساب. اختر نموذجا آخر من الإعدادات.';
@@ -140,6 +141,7 @@
   var GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
   var GEMINI_MODEL = 'gemini-3.5-flash';
   var GEMINI_MODEL_LITE = 'gemini-3.5-flash-lite';
+  var GEMINI_CHAIN = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
 
   function setKeys(o) {
     CFG.openrouter = (o && o.openrouter) || null;
@@ -151,14 +153,16 @@
     return 'pollinations';
   }
 
-  function geminiBody(messages, maxTokens) {
+  function geminiBody(messages, maxTokens, withThinking) {
     var sys = [], user = [];
     messages.forEach(function (m) {
       if (m.role === 'system') sys.push(m.content);
       else user.push(m.content);
     });
     var text = (sys.length ? ('تعليمات النظام:\n' + sys.join('\n') + '\n\n') : '') + user.join('\n\n');
-    return { contents: [{ role: 'user', parts: [{ text: text }] }], generationConfig: { maxOutputTokens: maxTokens, temperature: 0.35, thinkingConfig: { thinkingBudget: 0 } } };
+    var gen = { maxOutputTokens: maxTokens, temperature: 0.35 };
+    if (withThinking !== false) gen.thinkingConfig = { thinkingBudget: 0 };
+    return { contents: [{ role: 'user', parts: [{ text: text }] }], generationConfig: gen };
   }
   function geminiParse(j) {
     var parts = (j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
@@ -176,6 +180,7 @@
     e.raw = String(raw || '').slice(0, 400);
     e.provider = prov; e.model = model;
     e.__providerError = true;
+    e.dailyQuota = /free_tier|per day|daily|requests_per_day/i.test(String(raw || ''));
     return e;
   }
   function netGuard(prov, model) {
@@ -189,18 +194,28 @@
   function callProvider(prov, model, messages, maxTokens, signal) {
     if (prov === 'gemini') {
       var gm = (model && model !== 'default') ? model : GEMINI_MODEL;
-      return fetch(GEMINI_BASE + gm + ':generateContent?key=' + encodeURIComponent(CFG.gemini), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(geminiBody(messages, maxTokens)), signal: signal
-      }).then(function (r) {
-        return r.text().then(function (t) {
-          var j = null; try { j = JSON.parse(t); } catch (e) {}
-          if (!r.ok || (j && j.error)) throw providerError(prov, gm, r.status, (j && j.error && j.error.message) || t || ('HTTP ' + r.status));
-          var c = geminiParse(j);
-          if (!c || !c.trim()) throw providerError(prov, gm, 502, 'empty response');
-          return { content: c, model: gm, provider: prov };
+      /* نماذج lite ترفض thinkingConfig (400)، فنحذفه لها. وإن رفضه غيرها نعيد مرة واحدة بدونه. */
+      function send(withThinking) {
+        return fetch(GEMINI_BASE + gm + ':generateContent?key=' + encodeURIComponent(CFG.gemini), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(geminiBody(messages, maxTokens, withThinking)), signal: signal
+        }).then(function (r) {
+          return r.text().then(function (t) {
+            var j = null; try { j = JSON.parse(t); } catch (e) {}
+            var msg = (j && j.error && j.error.message) || t || ('HTTP ' + r.status);
+            if (!r.ok || (j && j.error)) {
+              if (r.status === 400 && withThinking && /invalid argument|thinking/i.test(msg)) {
+                return send(false);
+              }
+              throw providerError(prov, gm, r.status, msg);
+            }
+            var c = geminiParse(j);
+            if (!c || !c.trim()) throw providerError(prov, gm, 502, 'empty response');
+            return { content: c, model: gm, provider: prov };
+          });
         });
-      }).catch(netGuard(prov, gm));
+      }
+      return send(!/lite/i.test(gm)).catch(netGuard(prov, gm));
     }
     var key = prov === 'openrouter' ? CFG.openrouter : null;
     var mdl = prov === 'pollinations' ? POLL_MODEL : model;
@@ -281,7 +296,7 @@
     provs.push('pollinations');
     provs.forEach(function (p) {
       if (p === 'openrouter') orChain().forEach(function (m) { list.push({ prov: p, model: m }); });
-      else if (p === 'gemini') [GEMINI_MODEL, GEMINI_MODEL_LITE].forEach(function (m) { list.push({ prov: p, model: m }); });
+      else if (p === 'gemini') GEMINI_CHAIN.forEach(function (m) { list.push({ prov: p, model: m }); });
       else list.push({ prov: p, model: POLL_MODEL });
     });
     return list.slice(0, 10);
@@ -322,7 +337,7 @@
         return res;
       }).catch(function (e) {
         if (e && e.name === 'AbortError') throw e;
-        if (isTransient(e && e.status) && tries < MAX_TRIES) {
+        if (isTransient(e && e.status) && !(e && e.dailyQuota) && tries < MAX_TRIES) {
           var wait = retryAfterMs(e.raw) || (700 * tries + 300);
           return sleep(wait).then(function () { return attempt(att, tries + 1); });
         }
