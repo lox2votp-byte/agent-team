@@ -17,6 +17,28 @@
     'google/gemma-4-31b-it:free'
   ];
 
+  var POLL_TEXT = 'https://text.pollinations.ai/openai';   /* بلا مفتاح: متوافق مع OpenAI */
+  var POLL_MODEL = 'openai';
+
+  function endpointFor(key) { return key ? ENDPOINT : POLL_TEXT; }
+  function modelFor(key, model) { return key ? model : POLL_MODEL; }
+  function headersFor(key) {
+    var h = { 'Content-Type': 'application/json' };
+    if (key) {
+      h['Authorization'] = 'Bearer ' + key;
+      h['HTTP-Referer'] = (typeof location !== 'undefined' ? location.origin : 'https://lox2votp-byte.github.io');
+      h['X-Title'] = 'Agent Team';
+    }
+    return h;
+  }
+  function friendlyError(status, msg) {
+    if (status === 402 || /FREE_LIMIT|free limit|quota|exceeded/i.test(msg || '')) {
+      return 'انتهت الحصة المجانية لهذه الشبكة (Pollinations: 30 ردا في اليوم). أضف مفتاح OpenRouter من الإعدادات للمتابعة بلا هذا الحد.';
+    }
+    if (status === 429) return 'الطلبات كثيرة الآن على النماذج المجانية. انتظر قليلا ثم أعد المحاولة.';
+    return msg || ('HTTP ' + status);
+  }
+
   var AGENTS = [
     { id: 'james',   name: 'جيمس',   en: 'James',   color: '#43c98b',
       role: 'المحلّل',
@@ -37,19 +59,14 @@
   /* ---------------- OpenRouter ---------------- */
   function callModel(key, model, messages, maxTokens, signal) {
     var body = {
-      model: model,
+      model: modelFor(key, model),
       messages: messages,
       max_tokens: maxTokens,
       temperature: 0.35
     };
-    return fetch(ENDPOINT, {
+    return fetch(endpointFor(key), {
       method: 'POST',
-      headers: {
-        'Authorization': 'Bearer ' + key,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': (typeof location !== 'undefined' ? location.origin : 'https://lox2votp-byte.github.io'),
-        'X-Title': 'Agent Team'
-      },
+      headers: headersFor(key),
       body: JSON.stringify(body),
       signal: signal
     }).then(function (r) {
@@ -58,7 +75,7 @@
         try { j = JSON.parse(t); } catch (e) {}
         if (!r.ok) {
           var msg = (j && j.error && j.error.message) || ('HTTP ' + r.status);
-          var err = new Error(msg);
+          var err = new Error(friendlyError(r.status, msg));
           err.status = r.status;
           throw err;
         }
@@ -76,7 +93,7 @@
   /* يحاول النماذج بالترتيب حتى ينجح أحدها ويتجاوز التحقق. */
   function ask(key, messages, maxTokens, opts) {
     opts = opts || {};
-    var models = opts.models || MODELS;
+    var models = key ? (opts.models || MODELS) : [POLL_MODEL];
     var lastErr = null;
     var fails = [];
     var i = 0;
@@ -104,22 +121,17 @@
 
   /* ---------------- بث الرد ---------------- */
   function callModelStream(key, model, messages, maxTokens, onDelta, signal) {
-    var body = { model: model, messages: messages, max_tokens: maxTokens, temperature: 0.35, stream: true };
-    return fetch(ENDPOINT, {
+    var body = { model: modelFor(key, model), messages: messages, max_tokens: maxTokens, temperature: 0.35, stream: true };
+    return fetch(endpointFor(key), {
       method: 'POST',
-      headers: {
-        'Authorization': 'Bearer ' + key,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': (typeof location !== 'undefined' ? location.origin : 'https://lox2votp-byte.github.io'),
-        'X-Title': 'Agent Team'
-      },
+      headers: headersFor(key),
       body: JSON.stringify(body),
       signal: signal
     }).then(function (r) {
       if (!r.ok) {
         return r.text().then(function (t) {
           var j = null; try { j = JSON.parse(t); } catch (e) {}
-          var err = new Error((j && j.error && j.error.message) || ('HTTP ' + r.status));
+          var err = new Error(friendlyError(r.status, (j && j.error && j.error.message) || ('HTTP ' + r.status)));
           err.status = r.status;
           throw err;
         });
@@ -153,7 +165,7 @@
 
   function askStream(key, messages, maxTokens, opts) {
     opts = opts || {};
-    var models = opts.models || MODELS;
+    var models = key ? (opts.models || MODELS) : [POLL_MODEL];
     var fails = [];
     var i = 0;
     function next() {
