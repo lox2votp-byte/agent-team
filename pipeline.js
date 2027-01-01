@@ -174,21 +174,22 @@
     ].join('\n');
   }
 
-  function sysEmma() {
+  function sysEmmaAnalyze() {
     return [
-      'أنت «إيما»، مختبِرة الجودة في فريق من أربعة وكلاء. تختبر التطبيق الذي كتبه مايكل وتصلح أخطاءه.',
-      'ستستلم: الموجز، كود التطبيق، ونتائج فحص آلي حقيقية حصل عليها الفريق عند تشغيل التطبيق فعليا في المتصفح (أخطاء JavaScript، وفحص التباين والأساسيات).',
-      'مهمتك: إصلاح الأخطاء فعليا في الكود، وضبط أي تباين ضعيف في الألوان. لا تضف ميزات جديدة ولا تغيّر فكرة التطبيق.',
-      'أعد ردك بهذا الشكل بالضبط:',
-      'المشاكل:',
-      '- مشكلة قصيرة',
-      '- مشكلة أخرى',
-      'الكود:',
-      '```html',
-      '(الكود الكامل بعد الإصلاح)',
-      '```',
-      'إن لم يكن هناك ما يستحق الإصلاح، اكتب المشاكل: ولا شيء، وضع في الكود سلسلة فارغة (كتلة فارغة).',
-      'يجب أن يكون الكود الذي تعيده مكتملا من <!DOCTYPE html> إلى </html>.'
+      'أنت «إيما»، مختبِرة الجودة في فريق من أربعة وكلاء. تختبر التطبيق الذي كتبه مايكل.',
+      'ستستلم: الموجز، كود التطبيق، ونتائج فحص آلي حقيقية حصلت عليها عند تشغيل التطبيق فعليا في المتصفح (أخطاء JavaScript، وفحص التباين والأساسيات).',
+      'اقرأ الكود وحدّد المشاكل الحقيقية فقط: أخطاء تشغيل، أخطاء منطقية، تباين ضعيف في الألوان، أو أساسيات ناقصة. لا تقترح مزايا جديدة ولا تغيّر فكرة التطبيق.',
+      'أعد قائمة قصيرة (6 مشاكل كحد أقصى)، كل مشكلة في سطر يبدأ بـ «- » وبعبارة واحدة واضحة.',
+      'إن لم يكن هناك ما يستحق الإصلاح فاكتب كلمة واحدة فقط: لا شيء.'
+    ].join('\n');
+  }
+
+  function sysEmmaFix() {
+    return [
+      'أنت «إيما»، مختبِرة الجودة في فريق من أربعة وكلاء، وتصلح الآن كود التطبيق بنفسك.',
+      'ستستلم كود التطبيق كاملا وقائمة مشاكل. أصلح هذه المشاكل فقط، دون تغيير فكرة التطبيق أو إضافة مزايا جديدة.',
+      'حافظ على كل ما يعمل: لا تحذف شاشات ولا أزرارا، ولا تغيّر أسماء الدوال المستخدمة.',
+      'أعد الكود الكامل بعد الإصلاح داخل كتلة ```html ... ``` فقط، دون أي كلام قبلها أو بعدها، ومكتملا حتى </html>.'
     ].join('\n');
   }
 
@@ -268,14 +269,33 @@
 
   function stageReview(key, brief, code, report, opts) {
     opts = opts || {};
-    return ask(key, [
-      { role: 'system', content: sysEmma() },
+    var analyze = [
+      { role: 'system', content: sysEmmaAnalyze() },
       { role: 'user', content: 'الموجز:\n' + JSON.stringify(brief, null, 2) + '\n\nنتائج الفحص الآلي:\n' + report + '\n\nكود التطبيق:\n```html\n' + code + '\n```' }
-    ], 7000, { signal: opts.signal, onTry: opts.onTry })
-      .then(function (res) {
-        var emma = parseEmma(res.content);
-        return { issues: emma.issues, code: emma.code, fixed: !!(emma.code && emma.code !== code), model: res.model };
+    ];
+    return ask(key, analyze, 900, { signal: opts.signal, onTry: opts.onTry }).then(function (res) {
+      var text = String(res.content || '');
+      var issues = [];
+      text.split('\n').forEach(function (line) {
+        var s = line.replace(/^\s*[-*•]\s*/, '').trim();
+        if (/^[-*•]/.test(line.trim()) && s) issues.push(s);
       });
+      if (!issues.length || /^لا شيء\s*$/.test(text.trim())) {
+        return { issues: [], code: '', fixed: false, model: res.model };
+      }
+      issues = issues.slice(0, 6);
+      var fix = [
+        { role: 'system', content: sysEmmaFix() },
+        { role: 'user', content: 'المشاكل التي يجب إصلاحها:\n' + issues.map(function (i) { return '- ' + i; }).join('\n') + '\n\nكود التطبيق:\n```html\n' + code + '\n```' }
+      ];
+      return ask(key, fix, 7000, { signal: opts.signal, onTry: opts.onTry, validate: function (c) { return looksComplete(extractHtml(c)); } })
+        .then(function (r2) {
+          var fixedCode = extractHtml(r2.content);
+          if (!looksComplete(fixedCode)) return { issues: issues, code: '', fixed: false, model: res.model };
+          return { issues: issues, code: fixedCode, fixed: fixedCode !== code, model: r2.model };
+        })
+        .catch(function () { return { issues: issues, code: '', fixed: false, model: res.model }; });
+    });
   }
 
   function stagePack(key, brief, code, opts) {
