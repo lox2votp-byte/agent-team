@@ -974,7 +974,7 @@
       return stageCode(key, idea, brief, { signal: signal, onTry: onTry, onSwitch: onSwitch, onDelta: opts.onCodeDelta });
     }).then(function (m) {
       out.code = m.code;
-      status('michael', 'done', 'الكود جاهز (' + Math.round(m.code.length / 1024) + ' كيلوبايت)');
+      status('michael', 'done', 'الكود جاهز: ' + sizeText(m.code));
       say('michael', 'التطبيق جاهز: ' + sizeText(m.code) + '. الكود الكامل في الطي أدناه.', 'code');
 
       status('emma', 'work', 'تشغّل التطبيق وتلتقي الأخطاء');
