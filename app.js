@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  window.__build = 'b11';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
+  window.__build = 'b12';   /* بصمة النسخة: تُقرأ في الاختبار للتأكد أن المتصفح لم يحمّل نسخة قديمة */
   var KEY = null;          /* ذاكرة الجلسة فقط */
   var GKEY = null;
   var LS_GKEY = 'agent-team.google-key';
@@ -106,8 +106,22 @@
       return !/^\s*(الألوان|الوان)\s*[:：]/.test(l) && !/^\s*ملاحظة\s*[:：]/.test(l);
     }).join('\n');
   }
+  /* أثناء البث قد يصل السطر الأخير ناقصا: تسمية بلا قيمة أو قائمة تنتهي بفاصلة.
+     لا نعرض سطرا نصف مكتوب؛ يظهر كاملا مع الكلمة التالية. */
+  function trimPartialTail(t) {
+    var lines = String(t || '').split('\n');
+    while (lines.length) {
+      var last = lines[lines.length - 1].trim();
+      var m = /^([^:：]{2,14})\s*[:：]\s*(.*)$/.exec(last);
+      var emptyValue = m && !/[^\s|،,·\-–—.]/.test(m[2]);
+      var openList = /[|،,·]\s*$/.test(last);
+      if (last === '' || emptyValue || openList) { lines.pop(); continue; }
+      break;
+    }
+    return lines.join('\n');
+  }
   function livePaint(agent, text) {
-    text = stripNoise(text);
+    text = trimPartialTail(stripNoise(text));
     if (!live[agent]) {
       clearTyping(agent);
       live[agent] = addMsg({ agent: agent, text: '' });
@@ -414,8 +428,7 @@
     }).then(function (out) {
       S.brief = out.brief; S.code = out.code; S.pack = out.pack; S.version = 1;
       clearAllTyping();
-      var failed = ((out.test && out.test.checks) || []).filter(function (c) { return !c.ok; });
-      var note = (out.pack.tagline || '') + (failed.length ? ' · ملاحظات: ' + failed.map(function (c) { return c.name; }).join('، ') : '');
+      var note = (out.brief && out.brief.purpose) || out.pack.tagline || '';
       addCard(out.pack, out.code, 1, note);
       window.__lastRun = { code: out.code, brief: out.brief, pack: out.pack, version: 1, emma: out.emma || null, test: out.test || null, test2: out.test2 || null };
       setNote('يمكنك الآن طلب تعديل: «احذف الشريط العلوي»، «غيّر الألوان»، «أضف زر مشاركة»…');
@@ -493,7 +506,7 @@
       setTimeout(function () {
         clearTyping('olivia');
         var failed = (t && t.checks || []).filter(function (c) { return !c.ok; });
-        addCard(S.pack, S.code, S.version, (failed.length ? 'ملاحظات: ' + failed.map(function (c) { return c.name; }).join('، ') : 'التعديل مطبّق والفحص ناجح.'));
+        addCard(S.pack, S.code, S.version, (S.brief && S.brief.purpose) || S.pack.tagline || '');
         window.__lastRun = window.__lastRun || {};
         window.__lastRun.code = S.code; window.__lastRun.version = S.version;
         setNote('جاهز لتعديل آخر.');
