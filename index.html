@@ -3,81 +3,81 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>فريق التطبيقات — أربعة وكلاء يبنون تطبيقك من فكرة</title>
-<meta name="description" content="فكرة واحدة، وأربعة وكلاء ذكاء اصطناعي: جيمس يحلّل، مايكل يكتب الكود، إيما تختبر وتصلح، وأوليفيا تجمّع التطبيق. تحصل على معاينة حية وملف APK جاهز للتثبيت.">
+<title>فريق التطبيقات — أربعة وكلاء يبنون تطبيقك</title>
+<meta name="description" content="اكتب فكرتك في محادثة، ويبنيها أربعة وكلاء ذكاء اصطناعي: جيمس يحلّل، مايكل يكتب الكود، إيما تختبر وتصلح، وأوليفيا تجمّع. معاينة وملف APK جاهز للتثبيت.">
 <meta name="theme-color" content="#0a0f1f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236d8bff'/%3E%3Ccircle cx='22' cy='26' r='6' fill='%23fff'/%3E%3Ccircle cx='42' cy='26' r='6' fill='%23fff'/%3E%3Cpath d='M18 44c6-8 22-8 28 0' stroke='%23fff' stroke-width='5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
-<header class="top">
-  <div class="brand"><span class="mark">◆</span> فريق التطبيقات</div>
-  <button class="keybtn" id="keyBtn" type="button">مفتاح OpenRouter</button>
-</header>
+<!-- ============ شاشة الترحيب ============ -->
+<section class="screen" id="screen-welcome">
+  <div class="welcome">
+    <div class="brand-big"><span class="mark">◆</span></div>
+    <h1>فريق التطبيقات</h1>
+    <p>أربعة وكلاء ذكاء اصطناعي يبنون تطبيقك من فكرة واحدة. تكتب الفكرة، فيتحاورون حتى يصبح التطبيق جاهزا، ثم تطلب التعديلات في نفس المحادثة.</p>
+    <div class="team-row" id="teamRow"></div>
+    <button class="go big" id="btnStart" type="button">ابدأ الإنشاء</button>
+    <p class="tiny">لا حساب، لا خادم. مفتاحك يبقى في متصفحك.</p>
+  </div>
+</section>
 
-<div class="wrap">
-
-  <section class="hero">
-    <h1>فكرة واحدة… وفريق من أربعة وكلاء يبنيها</h1>
-    <p>جيمس يفهم فكرتك ويحوّلها إلى موجز، مايكل يكتب كود التطبيق، إيما تشغّله وتلتقط الأخطاء وتصلحها، وأوليفيا تختار الاسم والأيقونة وتجمّع الملف. النتيجة: تطبيق يعمل، معاينة على هاتفك، وملف APK جاهز للتثبيت.</p>
-  </section>
-
-  <section class="team" id="team"></section>
-
-  <section class="panel" id="keyPanel" hidden>
+<!-- ============ شاشة المفتاح ============ -->
+<section class="screen" id="screen-key" hidden>
+  <div class="keysheet">
+    <button class="back" id="btnBack" type="button" aria-label="رجوع">→</button>
     <h2>مفتاح OpenRouter</h2>
-    <p class="sub">هذا الموقع لا يملك مفتاحا ولا خادما. المفتاح يبقى في ذاكرة هذه الصفحة وحدها، ولا يُحفظ ولا يُرسل إلى أي مكان غير OpenRouter، ويُمسح عند إعادة تحميل الصفحة.</p>
+    <p class="sub">هذا الموقع لا يملك مفتاحا ولا خادما. المفتاح يبقى في هذه الجلسة وحدها، لا يُحفظ ولا يُرسل إلى أي جهة غير OpenRouter، ويُمسح عند إغلاق الصفحة.</p>
     <label class="fld" for="key">المفتاح (يبدأ بـ sk-or-)</label>
     <input type="password" id="key" autocomplete="off" spellcheck="false" placeholder="sk-or-v1-...">
     <div class="row">
-      <button class="go" id="keySave" type="button">استخدم هذا المفتاح</button>
-      <button class="ghost" id="keyClear" type="button">مسح المفتاح</button>
+      <button class="go" id="btnSaveKey" type="button">حفظ المفتاح</button>
+      <button class="ghost" id="btnClearKey" type="button">مسح</button>
     </div>
-    <p class="hint">لا تملك مفتاحا؟ أنشئ واحدا مجانا من <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>. الفريق يستخدم نماذج مجانية فقط (:free)، فالمفتاح المجاني يكفي.</p>
-  </section>
+    <div class="keystate" id="keyState" hidden><i></i><span>المفتاح محفوظ في هذه الجلسة</span></div>
+    <p class="hint">لا تملك مفتاحا؟ أنشئ واحدا مجانا من <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>. الفريق يستخدم نماذج مجانية فقط، فالمفتاح المجاني يكفي.</p>
 
-  <section class="panel">
-    <h2>فكرة التطبيق</h2>
-    <label class="fld" for="idea">اكتب فكرتك في سطر أو سطرين، وحدّد لمن التطبيق وماذا يفعل.</label>
-    <textarea id="idea" rows="3" placeholder="مثال: تطبيق لتسجيل المصاريف اليومية، يضيف المستخدم المبلغ والصنف ويظهر مجموع الشهر ورسم بسيط."></textarea>
-    <div class="row">
-      <button class="go" id="start" type="button">ابدأ البناء</button>
-      <button class="ghost" id="stop" type="button" hidden>إيقاف</button>
+    <details class="opt" id="imgOpt">
+      <summary>مفتاح Google AI Studio لتوليد الصور (اختياري)</summary>
+      <p class="sub small">نماذج توليد الصور المجانية على OpenRouter غير متاحة الآن (كلها مدفوعة)، لذلك إن أردت أن يرسم التطبيق صورا من وصفك فأضف مفتاح Google AI Studio هنا؛ يُستخدم لهذا الغرض وحده، وإن تركته فارغا سنستخدم رسما بديلا أنيقا بدل الصورة.</p>
+      <label class="fld" for="gkey">مفتاح Google AI Studio</label>
+      <input type="password" id="gkey" autocomplete="off" spellcheck="false" placeholder="AIza...">
+      <div class="row"><button class="ghost" id="btnSaveGKey" type="button">حفظ المفتاح الاختياري</button><button class="ghost" id="btnClearGKey" type="button">مسح</button></div>
+      <div class="keystate" id="gkeyState" hidden><i></i><span>مفتاح الصور محفوظ في هذه الجلسة</span></div>
+      <p class="hint">إن كان حسابك بلا حصة مجانية للصور سيظهر ذلك صريحا في المحادثة، ولن نفشل بصمت.</p>
+    </details>
+
+    <button class="go big" id="btnEnterChat" type="button">الدخول إلى المحادثة</button>
+  </div>
+</section>
+
+<!-- ============ المحادثة ============ -->
+<section class="screen chat" id="screen-chat" hidden>
+  <header class="chat-top">
+    <div class="brand"><span class="mark">◆</span> فريق التطبيقات</div>
+    <div class="top-actions">
+      <span class="chip" id="chipKey">مفتاح جاهز</span>
+      <button class="iconbtn" id="btnSettings" type="button" title="المفاتيح">⚙</button>
     </div>
-    <p class="hint" id="startHint">يستغرق البناء من دقيقة إلى ثلاث حسب سرعة النماذج المجانية. اترك الصفحة مفتوحة أثناء العمل.</p>
-  </section>
+  </header>
 
-  <section class="panel" id="run" hidden>
-    <h2>سير العمل</h2>
-    <div class="steps" id="steps"></div>
-    <div class="transcript" id="transcript"></div>
-  </section>
+  <main class="feed" id="feed"></main>
 
-  <section class="panel" id="result" hidden>
-    <h2>التطبيق جاهز</h2>
-    <div class="result-grid">
-      <div class="phone"><iframe id="preview" title="معاينة التطبيق" sandbox="allow-scripts allow-forms allow-popups allow-modals"></iframe></div>
-      <div class="side">
-        <div class="iconprev">
-          <canvas id="iconBig" width="256" height="256"></canvas>
-          <div><h3 id="appName">—</h3><small id="appPkg">—</small></div>
-        </div>
-        <p class="tag" id="appTag">—</p>
-        <a class="dl" id="apkLink" aria-disabled="true" href="#">تنزيل APK<small id="apkSize"></small></a>
-        <a class="dl2" id="htmlLink" href="#" download>تنزيل كود التطبيق (HTML)</a>
-        <div class="prog" id="apkProg" hidden><i></i></div>
-        <p class="notes" id="apkNote">جاري تجهيز ملف APK…</p>
-        <p class="notes"><b>للتثبيت:</b> افتح الملف على أندرويد، وإذا سألك النظام اسمح بالتثبيت من هذا المصدر. الملف موقّع بمخطط v2، ويعمل على أندرويد 7 وما بعده.</p>
-      </div>
-    </div>
-    <div class="notes" id="emmaNotes"></div>
-  </section>
+  <form class="composer" id="composer">
+    <textarea id="input" rows="1" placeholder="اكتب فكرتك… وبعد البناء اطلب تعديلا مثل: احذف الشريط العلوي"></textarea>
+    <button class="send" id="btnSend" type="submit" aria-label="إرسال">↑</button>
+  </form>
+  <div class="composer-note" id="composerNote">جاهز. اكتب فكرة تطبيقك في سطر أو سطرين.</div>
+</section>
 
-  <footer>
-    <div>فريق التطبيقات <span class="sep">·</span> يعمل بالكامل داخل متصفحك <span class="sep">·</span> النماذج المجانية من OpenRouter <span class="sep">·</span> التوقيع والبناء محليان</div>
-    <div>لا يُرسل كود تطبيقك ولا مفتاحك إلى أي جهة غير OpenRouter.</div>
-  </footer>
+<!-- ============ معاينة ملء الشاشة ============ -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-top">
+    <b id="modalTitle">معاينة التطبيق</b>
+    <button class="iconbtn" id="btnCloseModal" type="button">✕</button>
+  </div>
+  <iframe id="modalFrame" sandbox="allow-scripts allow-forms allow-popups allow-modals" title="معاينة ملء الشاشة"></iframe>
 </div>
 
 <div class="toast" id="toast"></div>
